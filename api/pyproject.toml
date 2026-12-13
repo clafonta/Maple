@@ -6,12 +6,17 @@ requires-python = ">=3.13,<3.14"  # matches the Lambda runtime in template.yaml
 dependencies = []
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.8"]
+dev = [
+    "aws-encryption-sdk>=4,<5",
+    "boto3>=1.44.23",
+    "pytest>=8",
+    "ruff>=0.8",
+]
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+pythonpath = ["src", "sms"]
 testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 100
-src = ["src", "tests"]
+src = ["src", "sms", "tests"]

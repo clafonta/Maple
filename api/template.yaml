@@ -1,6 +1,9 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
-Description: Mochi Python API (HTTP API + Lambda), one stack per Amplify environment.
+Description: >-
+  Mochi Python API (HTTP API + Lambda) and phone-number accounts (Cognito user pool with
+  passwordless SMS codes sent through AWS End User Messaging Notify, DynamoDB accounts).
+  One stack per Amplify environment.
 
 Parameters:
   Environment:
@@ -9,6 +12,15 @@ Parameters:
   AllowedOrigins:
     Type: CommaDelimitedList
     Description: Browser origins allowed by CORS (the Amplify environment URL, plus localhost for preview).
+  NotifyConfigurationId:
+    Type: String
+    AllowedPattern: "notify-[0-9a-f]{32}"
+    Description: >-
+      The AWS End User Messaging Notify configuration that sends sign-in codes (display name
+      "Mochi", US only). Created once with the CLI and shared by both environments.
+
+Conditions:
+  IsProduction: !Equals [!Ref Environment, production]
 
 Globals:
   Function:
@@ -22,6 +34,8 @@ Globals:
         LOG_LEVEL: INFO
 
 Resources:
+  # ---------------------------------------------------------------- HTTP API
+
   HttpApi:
     Type: AWS::Serverless::HttpApi
     Properties:
@@ -33,6 +47,14 @@ Resources:
       DefaultRouteSettings:
         ThrottlingBurstLimit: 50
         ThrottlingRateLimit: 25
+      Auth:
+        Authorizers:
+          CognitoJwt:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}
+              audience:
+                - !Ref UserPoolClient
 
   ApiFunction:
     Type: AWS::Serverless::Function
@@ -41,7 +63,28 @@ Resources:
       Handler: mochi_api.app.handler
       LoggingConfig:
         LogGroup: !Ref ApiFunctionLogs
+      Environment:
+        Variables:
+          USER_POOL_ID: !Ref UserPool
+          USER_POOL_CLIENT_ID: !Ref UserPoolClient
+          ACCOUNTS_TABLE: !Ref AccountsTable
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AccountsTable
+        - Statement:
+            - Sid: ReadAppClientSecret
+              Effect: Allow
+              Action: cognito-idp:DescribeUserPoolClient
+              Resource: !GetAtt UserPool.Arn
       Events:
+        Me:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /me
+            Method: GET
+            Auth:
+              Authorizer: CognitoJwt
         Any:
           Type: HttpApi
           Properties:
@@ -55,7 +98,189 @@ Resources:
       LogGroupName: !Sub /aws/lambda/${AWS::StackName}-api
       RetentionInDays: 30
 
+  # ---------------------------------------------------------------- Accounts
+
+  AccountsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub ${AWS::StackName}-accounts
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: userId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: userId
+          KeyType: HASH
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      DeletionProtectionEnabled: !If [IsProduction, true, false]
+      SSESpecification:
+        SSEEnabled: true
+
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolName: !Sub ${AWS::StackName}-users
+      UserPoolTier: ESSENTIALS # passwordless sign-in needs Essentials or Plus
+      DeletionProtection: !If [IsProduction, ACTIVE, INACTIVE]
+      UsernameAttributes: [phone_number]
+      UsernameConfiguration:
+        CaseSensitive: false
+      AutoVerifiedAttributes: [phone_number]
+      # Cognito requires an SNS SMS configuration to auto-verify phone numbers, even though
+      # the custom SMS sender delivers every message. The role has no permissions.
+      SmsConfiguration:
+        SnsCallerArn: !GetAtt CognitoSmsRole.Arn
+        ExternalId: !Sub ${AWS::StackName}-sms
+        SnsRegion: !Ref AWS::Region
+      Schema:
+        - Name: phone_number
+          AttributeDataType: String
+          Required: true
+          Mutable: true
+      Policies:
+        SignInPolicy:
+          # PASSWORD stays listed because Cognito requires it; Mochi users have no password.
+          AllowedFirstAuthFactors: [PASSWORD, SMS_OTP]
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_phone_number
+            Priority: 1
+      LambdaConfig:
+        KMSKeyID: !GetAtt SmsCodeKey.Arn
+        CustomSMSSender:
+          LambdaArn: !GetAtt SmsSenderFunction.Arn
+          LambdaVersion: V1_0
+      UserPoolTags:
+        project: mochi
+        environment: !Ref Environment
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: !Sub ${AWS::StackName}-api
+      # The secret keeps the browser (and anyone else) from calling Cognito directly:
+      # only the API, which reads it at cold start, can start a sign-in.
+      GenerateSecret: true
+      # Refresh tokens rotate through GetTokensFromRefreshToken, which rules out ALLOW_REFRESH_TOKEN_AUTH.
+      ExplicitAuthFlows: [ALLOW_USER_AUTH]
+      PreventUserExistenceErrors: ENABLED
+      EnableTokenRevocation: true
+      AccessTokenValidity: 60
+      IdTokenValidity: 60
+      RefreshTokenValidity: 90
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+        RefreshToken: days
+      RefreshTokenRotation:
+        Feature: ENABLED
+        RetryGracePeriodSeconds: 10
+
+  # ---------------------------------------------------------------- SMS codes
+
+  CognitoSmsRole:
+    Type: AWS::IAM::Role
+    Properties:
+      # Cognito checks at creation that this role can publish to SNS, though the custom SMS
+      # sender delivers every message; the account's SNS SMS sandbox also limits it to
+      # verified numbers.
+      Description: Required by the user pool's SMS configuration; unused (the custom SMS sender sends codes).
+      Policies:
+        - PolicyName: CognitoSmsPublish
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: sns:Publish
+                Resource: "*"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: cognito-idp.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Sub ${AWS::StackName}-sms
+                aws:SourceAccount: !Ref AWS::AccountId
+
+  # Cognito encrypts each code with this key before handing it to the SMS sender.
+  SmsCodeKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: !Sub Encrypts Cognito sign-in codes for ${AWS::StackName}'s custom SMS sender
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AccountAdministersKeyThroughIam
+            Effect: Allow
+            Principal:
+              AWS: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+            Action: kms:*
+            Resource: "*"
+          - Sid: SmsSenderDecryptsCodes
+            Effect: Allow
+            Principal:
+              AWS: !GetAtt SmsSenderFunctionRole.Arn
+            Action: kms:Decrypt
+            Resource: "*"
+      Tags:
+        - Key: project
+          Value: mochi
+
+  SmsCodeKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: !Sub alias/${AWS::StackName}-sms-codes
+      TargetKeyId: !Ref SmsCodeKey
+
+  SmsSenderFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: sms/
+      Handler: sms_sender.handler
+      Timeout: 5
+      LoggingConfig:
+        LogGroup: !Ref SmsSenderLogs
+      Environment:
+        Variables:
+          KEY_ARN: !GetAtt SmsCodeKey.Arn
+          NOTIFY_CONFIGURATION_ID: !Ref NotifyConfigurationId
+      Policies:
+        - Statement:
+            - Sid: SendSignInCodes
+              Effect: Allow
+              Action: sms-voice:SendNotifyTextMessage
+              Resource: !Sub arn:${AWS::Partition}:sms-voice:${AWS::Region}:${AWS::AccountId}:notify-configuration/${NotifyConfigurationId}
+
+  SmsSenderLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${AWS::StackName}-sms-sender
+      RetentionInDays: 30
+
+  CognitoInvokesSmsSender:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !GetAtt SmsSenderFunction.Arn
+      Action: lambda:InvokeFunction
+      Principal: cognito-idp.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !GetAtt UserPool.Arn
+
 Outputs:
   ApiUrl:
     Description: Base URL for VITE_API_URL
     Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}
+  UserPoolId:
+    Value: !Ref UserPool
+  AccountsTableName:
+    Value: !Ref AccountsTable

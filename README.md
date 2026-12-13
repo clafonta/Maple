@@ -13,9 +13,21 @@ A spaced-repetition flashcard app for the web, with Anki import and export. Sche
 | Frontend | Vue 3, Vite, Tailwind CSS 4, Lucide icons (`@lucide/vue`) | `src/` |
 | Hosting, Postgres database, sign-in | AWS Amplify Gen 3 | `amplify.jsonc`, `migrations/` |
 | Python API | AWS Lambda (Python 3.13) behind an API Gateway HTTP API, deployed with AWS SAM | `api/` |
+| Accounts | Phone number only: Amazon Cognito (passwordless SMS codes), AWS End User Messaging Notify (sends the texts), DynamoDB (account records) | `api/` |
 | Design | Responsive web first | |
 
 Amplify Gen 3 runs no Python, so the Python API is its own SAM stack, one per environment. The web app finds it through `VITE_API_URL`.
+
+### Phone sign-in
+
+People sign up and sign in with a US phone number and a texted code. There are no passwords.
+
+1. The web app posts the number to `POST /auth/start`. The API checks that it's a US number, then asks Cognito to sign the user up (a new number) or start an SMS sign-in (an existing one).
+2. Cognito generates the code, encrypts it with the stack's KMS key and invokes the custom SMS sender (`api/sms/sms_sender.py`). The sender decrypts it and texts it through Notify, from AWS-managed numbers ("Your Mochi verification code is: …").
+3. The user enters the code. `POST /auth/verify` returns Cognito tokens and the account, which the API records in DynamoDB.
+4. The web app keeps the tokens and the account in `localStorage` (`mochi.session`), so the next visit starts signed in. Access tokens last an hour and are refreshed through `POST /auth/refresh`. Refresh tokens last 90 days and rotate on every refresh. `GET /me` (behind the Cognito JWT authorizer) syncs the account.
+
+The Cognito app client has a secret that only the API holds, so codes can only be requested through the API. The Notify configuration (`notify-1b54fedb73ee4e129e4cf822f42339b3`, display name "Mochi", Basic tier) sends to US numbers only. Both environments share it, and it was created with the CLI because CloudFormation has no resource for it. Notify caps texts per number per day, so don't burn them while testing.
 
 ## Branches and environments
 

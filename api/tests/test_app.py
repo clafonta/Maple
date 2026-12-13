@@ -28,3 +28,7 @@ def test_unknown_route_is_404():
 
 def test_wrong_method_is_404():
     assert handler(http_event("POST", "/health"), None)["statusCode"] == 404
+
+
+def test_preflight_is_204():
+    assert handler(http_event("OPTIONS", "/auth/start"), None)["statusCode"] == 204

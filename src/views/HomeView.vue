@@ -1,73 +1,82 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { Database, MonitorSmartphone, Server } from '@lucide/vue'
-import StatusCard, { type Status } from '@/components/StatusCard.vue'
-import { backend, isBackendConfigured } from '@/lib/backend'
-import { apiBaseUrl, getHealth } from '@/lib/api'
+import { BrainCircuit, FileStack, Smartphone, LoaderCircle } from '@lucide/vue'
+import AccountCard from '@/components/AccountCard.vue'
+import PhoneSignIn from '@/components/PhoneSignIn.vue'
+import { useAuth } from '@/lib/auth'
 
-const backendStatus = ref<Status>('checking')
-const backendDetail = ref<string>()
-const apiStatus = ref<Status>('checking')
-const apiDetail = ref<string>()
+const { state } = useAuth()
 
-async function checkBackend() {
-  if (!isBackendConfigured()) {
-    backendStatus.value = 'not-configured'
-    backendDetail.value = 'Run the app with `aws amplifygen3 local run`.'
-    return
-  }
-  const { data, error } = await backend().auth.getSession()
-  if (error) {
-    backendStatus.value = 'error'
-    backendDetail.value = 'Could not reach sign-in. See the browser console.'
-    console.error(error)
-    return
-  }
-  backendStatus.value = 'ok'
-  backendDetail.value = data.session?.user ? `Signed in as ${data.session.user.email}` : 'Signed out'
-}
-
-async function checkApi() {
-  if (!apiBaseUrl()) {
-    apiStatus.value = 'not-configured'
-    apiDetail.value = 'Set VITE_API_URL to the Python API URL.'
-    return
-  }
-  try {
-    const health = await getHealth()
-    apiStatus.value = 'ok'
-    apiDetail.value = `${health.service} ${health.version} (${health.environment})`
-  } catch (err) {
-    apiStatus.value = 'error'
-    apiDetail.value = err instanceof Error ? err.message : String(err)
-  }
-}
-
-onMounted(() => {
-  checkBackend().catch((err) => {
-    backendStatus.value = 'error'
-    backendDetail.value = String(err)
-  })
-  checkApi()
-})
+const features = [
+  {
+    icon: BrainCircuit,
+    title: 'Smart scheduling',
+    body: 'FSRS brings each card back right before you would forget it.',
+  },
+  {
+    icon: FileStack,
+    title: 'Bring your Anki decks',
+    body: 'Import the decks you already have, and export them any time.',
+  },
+  {
+    icon: Smartphone,
+    title: 'Study anywhere',
+    body: 'Sign in with your phone number and pick up where you left off.',
+  },
+]
 </script>
 
 <template>
   <div>
-    <h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">Mochi is up and running</h1>
-    <p class="mt-2 max-w-prose text-stone-600">
-      This is the project skeleton. Each card checks one part of the stack.
-    </p>
+    <section class="grid items-center gap-10 pt-6 sm:pt-12 lg:grid-cols-[1.15fr_1fr] lg:gap-16">
+      <div>
+        <p
+          class="inline-flex items-center gap-2 rounded-full bg-butter-100 px-3 py-1 text-xs font-medium text-butter-800 ring-1 ring-butter-200 dark:bg-butter-400/10 dark:text-butter-200 dark:ring-butter-400/20"
+        >
+          <span class="size-1.5 rounded-full bg-butter-500" aria-hidden="true" />
+          Make it stick
+        </p>
+        <h1 class="mt-5 text-4xl font-semibold tracking-tight text-balance sm:text-5xl">
+          Remember what matters,
+          <span class="relative isolate whitespace-nowrap">
+            <span
+              class="absolute inset-x-0 bottom-1 -z-10 h-3 rounded-full bg-butter-300/70 sm:h-4 dark:bg-butter-400/30"
+              aria-hidden="true"
+            />
+            a little each day.
+          </span>
+        </h1>
+        <p class="mt-5 max-w-prose text-lg text-pretty text-stone-600 dark:text-stone-300">
+          Mochi is a soft, simple flashcard app. Add what you're learning, and Mochi schedules
+          reviews so it sticks.
+        </p>
+      </div>
 
-    <div class="mt-8 grid gap-4 sm:grid-cols-3">
-      <StatusCard title="Web app" :icon="MonitorSmartphone" status="ok" detail="Vue, Vite, Tailwind CSS" />
-      <StatusCard
-        title="Amplify backend"
-        :icon="Database"
-        :status="backendStatus"
-        :detail="backendDetail"
-      />
-      <StatusCard title="Python API" :icon="Server" :status="apiStatus" :detail="apiDetail" />
-    </div>
+      <div class="w-full max-w-md justify-self-center lg:justify-self-end">
+        <div
+          v-if="state.status === 'loading'"
+          class="flex h-64 items-center justify-center rounded-3xl border border-butter-200 bg-white/60 dark:border-stone-800 dark:bg-stone-900/60"
+        >
+          <LoaderCircle class="size-6 animate-spin text-butter-600" aria-label="Loading" />
+        </div>
+        <AccountCard v-else-if="state.status === 'signed-in'" />
+        <PhoneSignIn v-else />
+      </div>
+    </section>
+
+    <section class="mt-20 grid gap-4 sm:mt-24 sm:grid-cols-3" aria-label="Features">
+      <article
+        v-for="f in features"
+        :key="f.title"
+        class="rounded-2xl border border-butter-100 bg-white/60 p-5 dark:border-stone-800 dark:bg-stone-900/50"
+      >
+        <span
+          class="flex size-10 items-center justify-center rounded-xl bg-butter-100 text-butter-700 dark:bg-butter-400/10 dark:text-butter-300"
+        >
+          <component :is="f.icon" class="size-5" aria-hidden="true" />
+        </span>
+        <h2 class="mt-4 font-semibold">{{ f.title }}</h2>
+        <p class="mt-1 text-sm text-stone-600 dark:text-stone-400">{{ f.body }}</p>
+      </article>
+    </section>
   </div>
 </template>

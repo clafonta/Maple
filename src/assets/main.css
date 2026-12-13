@@ -1,5 +1,30 @@
 @import 'tailwindcss';
 
+/* Dark mode follows the .dark class on <html> (set from the theme toggle, or the system). */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+
+  /* Mochi's pastel butter yellow */
+  --color-butter-50: #fffdf3;
+  --color-butter-100: #fff8d9;
+  --color-butter-200: #ffefae;
+  --color-butter-300: #ffe27a;
+  --color-butter-400: #fdd34a;
+  --color-butter-500: #f4bf1f;
+  --color-butter-600: #d49b0b;
+  --color-butter-700: #a8750a;
+  --color-butter-800: #7c5609;
+  --color-butter-900: #4f3708;
+  --color-butter-950: #2b1e05;
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+  :root.dark {
+    color-scheme: dark;
+  }
 }

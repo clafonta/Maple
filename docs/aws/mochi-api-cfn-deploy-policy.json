@@ -63,6 +63,12 @@
       }
     },
     {
+      "Sid": "PassSmsRoleToUserPools",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": "arn:aws:iam::940895147530:role/mochi-api-*-CognitoSmsRole-*"
+    },
+    {
       "Sid": "LogGroups",
       "Effect": "Allow",
       "Action": [
@@ -93,6 +99,67 @@
         "s3:GetObjectVersion"
       ],
       "Resource": "arn:aws:s3:::mochi-sam-artifacts-940895147530-us-east-1/*"
+    },
+    {
+      "Sid": "CreateUserPools",
+      "Effect": "Allow",
+      "Action": [
+        "cognito-idp:CreateUserPool",
+        "cognito-idp:ListUserPools"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "UserPools",
+      "Effect": "Allow",
+      "Action": "cognito-idp:*",
+      "Resource": "arn:aws:cognito-idp:us-east-1:940895147530:userpool/*"
+    },
+    {
+      "Sid": "CreateKeys",
+      "Effect": "Allow",
+      "Action": [
+        "kms:CreateKey",
+        "kms:ListAliases"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "SmsCodeKeys",
+      "Effect": "Allow",
+      "Action": [
+        "kms:DescribeKey",
+        "kms:GetKeyPolicy",
+        "kms:PutKeyPolicy",
+        "kms:EnableKeyRotation",
+        "kms:GetKeyRotationStatus",
+        "kms:UpdateKeyDescription",
+        "kms:TagResource",
+        "kms:UntagResource",
+        "kms:ListResourceTags",
+        "kms:ScheduleKeyDeletion",
+        "kms:CreateGrant",
+        "kms:CreateAlias",
+        "kms:DeleteAlias",
+        "kms:UpdateAlias"
+      ],
+      "Resource": "arn:aws:kms:us-east-1:940895147530:key/*"
+    },
+    {
+      "Sid": "SmsCodeKeyAliases",
+      "Effect": "Allow",
+      "Action": [
+        "kms:CreateAlias",
+        "kms:DeleteAlias",
+        "kms:UpdateAlias"
+      ],
+      "Resource": "arn:aws:kms:us-east-1:940895147530:alias/mochi-api-*"
+    },
+    {
+      "Sid": "AccountsTables",
+      "Effect": "Allow",
+      "Action": "dynamodb:*",
+      "Resource": "arn:aws:dynamodb:us-east-1:940895147530:table/mochi-api-*"
     }
   ]
 }

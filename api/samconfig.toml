@@ -23,7 +23,7 @@ role_arn = "arn:aws:iam::940895147530:role/mochi-api-cfn-deploy"
 capabilities = "CAPABILITY_IAM"
 confirm_changeset = false
 fail_on_empty_changeset = false
-parameter_overrides = "Environment=\"preview\" AllowedOrigins=\"http://localhost:5173,https://preview-q437--mochi.amplify.app\""
+parameter_overrides = "Environment=\"preview\" AllowedOrigins=\"http://localhost:5173,https://preview-q437--mochi.amplify.app\" NotifyConfigurationId=\"notify-1b54fedb73ee4e129e4cf822f42339b3\""
 tags = "project=\"mochi\" environment=\"preview\""
 
 [production.deploy.parameters]
@@ -36,5 +36,5 @@ capabilities = "CAPABILITY_IAM"
 confirm_changeset = true
 fail_on_empty_changeset = false
 # Production is served at mochinow.com and at the Amplify production URL, mochi.amplify.app.
-parameter_overrides = "Environment=\"production\" AllowedOrigins=\"https://mochinow.com,https://www.mochinow.com,https://mochi.amplify.app\""
+parameter_overrides = "Environment=\"production\" AllowedOrigins=\"https://mochinow.com,https://www.mochinow.com,https://mochi.amplify.app\" NotifyConfigurationId=\"notify-1b54fedb73ee4e129e4cf822f42339b3\""
 tags = "project=\"mochi\" environment=\"production\""

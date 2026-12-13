@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { getHealth } from '../api'
+import { ApiError, authStart, authVerify, errorMessage, getHealth, getMe } from '../api'
 
 afterEach(() => vi.unstubAllEnvs())
 
@@ -7,7 +7,9 @@ describe('getHealth', () => {
   it('calls /health on VITE_API_URL without a doubled slash', async () => {
     vi.stubEnv('VITE_API_URL', 'https://api.example.com/')
     const body = { status: 'ok', service: 'mochi-api', version: '0.1.0', environment: 'test' }
-    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify(body), { status: 200 }))
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response(JSON.stringify(body), { status: 200 }))
 
     await expect(getHealth(fetchImpl)).resolves.toEqual(body)
     expect(fetchImpl).toHaveBeenCalledWith('https://api.example.com/health', expect.anything())
@@ -22,5 +24,55 @@ describe('getHealth', () => {
     vi.stubEnv('VITE_API_URL', 'https://api.example.com')
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response('nope', { status: 502 }))
     await expect(getHealth(fetchImpl)).rejects.toThrow('502')
+  })
+})
+
+describe('auth requests', () => {
+  it('posts the phone number to /auth/start', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://api.example.com')
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response(JSON.stringify({ flow: 'signup', phone: '+14155550134' })))
+
+    await expect(authStart('+14155550134', fetchImpl)).resolves.toEqual({
+      flow: 'signup',
+      phone: '+14155550134',
+    })
+    const [url, init] = fetchImpl.mock.calls[0]!
+    expect(url).toBe('https://api.example.com/auth/start')
+    expect(init?.method).toBe('POST')
+    expect(JSON.parse(init?.body as string)).toEqual({ phone: '+14155550134' })
+  })
+
+  it("raises the API's error code", async () => {
+    vi.stubEnv('VITE_API_URL', 'https://api.example.com')
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response(JSON.stringify({ error: 'code_mismatch' }), { status: 400 }))
+
+    const err = await authVerify(
+      { flow: 'signup', phone: '+14155550134' },
+      '000000',
+      fetchImpl,
+    ).catch((e) => e)
+    expect(err).toBeInstanceOf(ApiError)
+    expect(err).toMatchObject({ code: 'code_mismatch', status: 400 })
+    expect(errorMessage(err)).toMatch("doesn't match")
+  })
+
+  it('reports an unreachable API as a network error', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://api.example.com')
+    const fetchImpl = vi.fn<typeof fetch>().mockRejectedValue(new TypeError('Failed to fetch'))
+    await expect(authStart('+14155550134', fetchImpl)).rejects.toMatchObject({ code: 'network' })
+  })
+
+  it('sends the access token to /me', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://api.example.com')
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response(JSON.stringify({ account: {} })))
+    await getMe('at', fetchImpl)
+    const init = fetchImpl.mock.calls[0]![1]
+    expect(init?.headers).toMatchObject({ Authorization: 'Bearer at' })
   })
 })
