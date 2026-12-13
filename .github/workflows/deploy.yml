@@ -1,11 +1,11 @@
-# Test, then deploy the web app and Amplify Gen 3 backend.
-#   push to dev  -> preview
-#   push to main -> production
+# Test, then deploy the Python API (api/, AWS SAM) and then the web app and Amplify Gen 3 backend.
+#   push to dev  -> preview    (stack mochi-api-preview,    Amplify environment preview)
+#   push to main -> production (stack mochi-api-production, Amplify environment production)
 # AWS access: GitHub OIDC -> role mochi-github-deploy (account 940895147530), whose trust
 # policy allows only this repository's dev and main branches
 # (docs/aws/mochi-github-deploy-trust.json). No AWS keys are stored in GitHub.
-#
-# The Python API (api/) is deployed separately with `sam deploy`; see README.
+# The role has MochiDevAccess (Amplify) and MochiApiDeploy (SAM stacks via the
+# mochi-api-cfn-deploy CloudFormation role).
 name: Deploy
 
 on:
@@ -40,8 +40,38 @@ jobs:
           uv sync --locked
           uv run pytest -q
 
-  deploy:
+  deploy-api:
     needs: test
+    if: github.ref_name == 'dev' || github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # request GitHub's OIDC token for AWS
+      contents: read
+    env:
+      DEPLOY_ENV: ${{ github.ref_name == 'main' && 'production' || 'preview' }}
+      SAM_CLI_TELEMETRY: "0"
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: api/.python-version # matches the Lambda runtime (python3.13)
+      - uses: aws-actions/setup-sam@v3
+        with:
+          use-installer: true
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::940895147530:role/mochi-github-deploy
+          aws-region: us-east-1
+      - run: sam build
+      - name: Deploy mochi-api-${{ env.DEPLOY_ENV }}
+        # samconfig.toml asks to confirm production change sets; in CI the push to main is the confirmation.
+        run: sam deploy --config-env "$DEPLOY_ENV" --no-confirm-changeset --no-fail-on-empty-changeset
+
+  deploy:
+    needs: [test, deploy-api]
     if: github.ref_name == 'dev' || github.ref_name == 'main'
     runs-on: ubuntu-latest
     permissions:
