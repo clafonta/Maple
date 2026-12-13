@@ -56,12 +56,12 @@ Schema changes are new files in `migrations/` (`aws amplifygen3 local migration 
 
 ## Deploy
 
-The web app and Amplify backend deploy automatically from GitHub:
+The web app and Amplify backend deploy automatically with GitHub Actions (`.github/workflows/deploy.yml`):
 
 - a push to `dev` deploys to `preview`
 - a push to `main` (a merged pull request) deploys to `production`
 
-Other branches and pull requests don't deploy. Check `preview` before merging to `main`.
+Each run first type-checks and tests the frontend and runs the Python API tests; it deploys only if they pass. Other branches don't deploy. Check `preview` before merging to `main`. The workflow signs in to AWS through GitHub OIDC as the `mochi-github-deploy` role, so no AWS keys are stored in GitHub.
 
 The Python API deploys by hand, `preview` first:
 
@@ -90,3 +90,4 @@ aws amplifygen3 var set VITE_API_URL <ApiUrl> -e preview
   - [`mochi-dev` user: Python API deploys](docs/aws/mochi-api-deploy-policy.json)
   - [CloudFormation deploy role for the Python API](docs/aws/mochi-api-cfn-deploy-policy.json) ([trust](docs/aws/mochi-api-cfn-deploy-trust.json))
   - [SAM artifacts bucket policy](docs/aws/mochi-sam-artifacts-bucket-policy.json)
+  - [GitHub Actions deploy role trust](docs/aws/mochi-github-deploy-trust.json) (permissions: `MochiDevAccess`)

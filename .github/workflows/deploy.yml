@@ -1,0 +1,71 @@
+# Test, then deploy the web app and Amplify Gen 3 backend.
+#   push to dev  -> preview
+#   push to main -> production
+# AWS access: GitHub OIDC -> role mochi-github-deploy (account 940895147530), whose trust
+# policy allows only this repository's dev and main branches
+# (docs/aws/mochi-github-deploy-trust.json). No AWS keys are stored in GitHub.
+#
+# The Python API (api/) is deployed separately with `sam deploy`; see README.
+name: Deploy
+
+on:
+  push:
+    branches: [dev, main]
+  workflow_dispatch: # re-run a deploy for dev or main from the Actions tab
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref_name }}
+  cancel-in-progress: false # never cut off a deploy that is running
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npm run type-check
+      - run: npx vitest run
+
+      - uses: astral-sh/setup-uv@v10
+      - name: Python API tests
+        working-directory: api
+        run: |
+          uv sync --locked
+          uv run pytest -q
+
+  deploy:
+    needs: test
+    if: github.ref_name == 'dev' || github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # request GitHub's OIDC token for AWS
+      contents: read
+    env:
+      AMPLIFY_ENV: ${{ github.ref_name == 'main' && 'production' || 'preview' }}
+      AWS_AMPLIFY_TELEMETRY: "0"
+    steps:
+      - uses: actions/checkout@v7
+
+      # aws amplifygen3 needs a recent AWS CLI v2. Install it outside the checkout,
+      # because deploy uploads the working directory.
+      - name: Install the latest AWS CLI v2
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfo awscliv2.zip https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip
+          unzip -q awscliv2.zip && sudo ./aws/install --update
+          aws --version && aws amplifygen3 help > /dev/null
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::940895147530:role/mochi-github-deploy
+          aws-region: us-east-1
+
+      - name: Deploy to ${{ env.AMPLIFY_ENV }}
+        run: aws amplifygen3 deploy --app mochi -e "$AMPLIFY_ENV"

@@ -1,0 +1,22 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "GitHubActionsOnDevAndMain",
+      "Effect": "Allow",
+      "Principal": {
+        "Federated": "arn:aws:iam::940895147530:oidc-provider/token.actions.githubusercontent.com"
+      },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": {
+          "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+          "token.actions.githubusercontent.com:sub": [
+            "repo:clafonta/Mochi:ref:refs/heads/dev",
+            "repo:clafonta/Mochi:ref:refs/heads/main"
+          ]
+        }
+      }
+    }
+  ]
+}
