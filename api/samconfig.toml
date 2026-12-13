@@ -23,7 +23,7 @@ role_arn = "arn:aws:iam::940895147530:role/mochi-api-cfn-deploy"
 capabilities = "CAPABILITY_IAM"
 confirm_changeset = false
 fail_on_empty_changeset = false
-parameter_overrides = "Environment=\"preview\" AllowedOrigins=\"http://localhost:5173\""
+parameter_overrides = "Environment=\"preview\" AllowedOrigins=\"http://localhost:5173,https://preview-q437--mochi.amplify.app\""
 tags = "project=\"mochi\" environment=\"preview\""
 
 [production.deploy.parameters]
