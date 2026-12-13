@@ -16,8 +16,10 @@ from typing import Any
 logger = logging.getLogger()
 logger.setLevel(os.environ.get("LOG_LEVEL", "INFO"))
 
-# "Your Mochi verification code is: {{code}}. Please do not share this code with anyone."
-TEMPLATE_ID = os.environ.get("NOTIFY_TEMPLATE_ID", "notify-code-verification-english-006")
+# "Mochi: your one-time verification code is {{code}}. Please do not share this message.
+# Sent by Notify." Templates 005 and 006 are listed for the Basic tier, but Notify rejects them
+# for this configuration (INVALID_PARAMETER templateId); check a new one with --dry-run first.
+TEMPLATE_ID = os.environ.get("NOTIFY_TEMPLATE_ID", "notify-code-verification-english-001")
 
 # Triggers that carry a code for the user. AdminCreateUser carries a temporary password,
 # which Mochi never uses (users sign up themselves, without passwords).

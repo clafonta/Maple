@@ -23,7 +23,7 @@ Amplify Gen 3 runs no Python, so the Python API is its own SAM stack, one per en
 People sign up and sign in with a US phone number and a texted code. There are no passwords.
 
 1. The web app posts the number to `POST /auth/start`. The API checks that it's a US number, then asks Cognito to sign the user up (a new number) or start an SMS sign-in (an existing one).
-2. Cognito generates the code, encrypts it with the stack's KMS key and invokes the custom SMS sender (`api/sms/sms_sender.py`). The sender decrypts it and texts it through Notify, from AWS-managed numbers ("Your Mochi verification code is: …").
+2. Cognito generates the code, encrypts it with the stack's KMS key and invokes the custom SMS sender (`api/sms/sms_sender.py`). The sender decrypts it and texts it through Notify, from AWS-managed numbers ("Mochi: your one-time verification code is …").
 3. The user enters the code. `POST /auth/verify` returns Cognito tokens and the account, which the API records in DynamoDB.
 4. The web app keeps the tokens and the account in `localStorage` (`mochi.session`), so the next visit starts signed in. Access tokens last an hour and are refreshed through `POST /auth/refresh`. Refresh tokens last 90 days and rotate on every refresh. `GET /me` (behind the Cognito JWT authorizer) syncs the account.
 
