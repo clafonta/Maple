@@ -88,6 +88,7 @@ aws amplifygen3 var set VITE_API_URL <ApiUrl> -e preview
 - AWS permissions in `docs/aws/`:
   - [`mochi-dev` user: Amplify](docs/aws/mochi-dev-policy.json)
   - [`mochi-dev` user: Python API deploys](docs/aws/mochi-api-deploy-policy.json)
+  - [`mochi-dev` user: read-only console panels (plan, usage)](docs/aws/mochi-dev-console-readonly-policy.json)
   - [CloudFormation deploy role for the Python API](docs/aws/mochi-api-cfn-deploy-policy.json) ([trust](docs/aws/mochi-api-cfn-deploy-trust.json))
   - [SAM artifacts bucket policy](docs/aws/mochi-sam-artifacts-bucket-policy.json)
   - [GitHub Actions deploy role trust](docs/aws/mochi-github-deploy-trust.json) (permissions: `MochiDevAccess`)

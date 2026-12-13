@@ -1,0 +1,29 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AmplifyPlanReadOnly",
+      "Effect": "Allow",
+      "Action": [
+        "user-subscriptions:GetCurrentPlanDetails",
+        "user-subscriptions:ListUsagesAndLimits",
+        "user-subscriptions:ListEntitlements",
+        "user-subscriptions:GetOverageConfig",
+        "pricing:GetProducts",
+        "billing:GetSellerOfRecord",
+        "freetier:GetAccountPlanState"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ConsoleChromeReadOnly",
+      "Effect": "Allow",
+      "Action": [
+        "account:GetAccountInformation",
+        "notifications:ListManagedNotificationEvents",
+        "uxc:GetAccountColor"
+      ],
+      "Resource": "*"
+    }
+  ]
+}
