@@ -56,13 +56,22 @@ Schema changes are new files in `migrations/` (`aws amplifygen3 local migration 
 
 ## Deploy
 
-Deploy to `preview` and check it before deploying to `production`.
+The web app and Amplify backend deploy automatically from GitHub:
+
+- a push to `dev` deploys to `preview`
+- a push to `main` (a merged pull request) deploys to `production`
+
+Other branches and pull requests don't deploy. Check `preview` before merging to `main`.
+
+The Python API deploys by hand, `preview` first:
 
 ```sh
-# Python API
-cd api && sam build && sam deploy --config-env preview && cd ..
+cd api && sam build && sam deploy --config-env preview
+```
 
-# Web app + Amplify backend
+To deploy the web app from your machine without pushing (uploads the local files):
+
+```sh
 aws amplifygen3 deploy                  # preview
 aws amplifygen3 deploy -e production    # production
 ```
