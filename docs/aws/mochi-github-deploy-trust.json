@@ -12,8 +12,8 @@
         "StringEquals": {
           "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
           "token.actions.githubusercontent.com:sub": [
-            "repo:clafonta/Mochi:ref:refs/heads/dev",
-            "repo:clafonta/Mochi:ref:refs/heads/main"
+            "repo:clafonta@54388/Mochi@1493289907:ref:refs/heads/dev",
+            "repo:clafonta@54388/Mochi@1493289907:ref:refs/heads/main"
           ]
         }
       }
