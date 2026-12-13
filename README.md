@@ -22,7 +22,7 @@ Amplify Gen 3 runs no Python, so the Python API is its own SAM stack, one per en
 | `dev` | `preview` | `mochi-api-preview` | Integration and testing |
 | `main` | `production` | `mochi-api-production` | Live site |
 
-Work lands on `dev` first, then goes to `main` by pull request.
+Work lands on `dev` first. To release, merge `dev` into `main` and push (no pull requests).
 
 ## Setup
 
@@ -59,7 +59,7 @@ Schema changes are new files in `migrations/` (`aws amplifygen3 local migration 
 The web app and Amplify backend deploy automatically with GitHub Actions (`.github/workflows/deploy.yml`):
 
 - a push to `dev` deploys to `preview`
-- a push to `main` (a merged pull request) deploys to `production`
+- a push to `main` deploys to `production`
 
 Each run first type-checks and tests the frontend and runs the Python API tests; it deploys only if they pass. Other branches don't deploy. Check `preview` before merging to `main`. The workflow signs in to AWS through GitHub OIDC as the `mochi-github-deploy` role, so no AWS keys are stored in GitHub.
 
