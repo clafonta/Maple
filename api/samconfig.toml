@@ -35,6 +35,7 @@ role_arn = "arn:aws:iam::940895147530:role/mochi-api-cfn-deploy"
 capabilities = "CAPABILITY_IAM"
 confirm_changeset = true
 fail_on_empty_changeset = false
-# Set to the production URL (https://...amplify.app or the custom domain) before the first production deploy.
-parameter_overrides = "Environment=\"production\" AllowedOrigins=\"https://REPLACE-WITH-PRODUCTION-URL\""
+# Production is served at mochinow.com. After production's first Amplify deploy, add the
+# https://...amplify.app URL it prints too, then redeploy this stack.
+parameter_overrides = "Environment=\"production\" AllowedOrigins=\"https://mochinow.com,https://www.mochinow.com\""
 tags = "project=\"mochi\" environment=\"production\""
