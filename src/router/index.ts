@@ -26,6 +26,13 @@ const router = createRouter({
       props: true,
       meta: { requiresAuth: true },
     },
+    {
+      path: '/workspaces/:id/decks/:deckId',
+      name: 'deck',
+      component: () => import('@/views/DeckView.vue'),
+      props: true,
+      meta: { requiresAuth: true },
+    },
     { path: '/status', name: 'status', component: () => import('@/views/StatusView.vue') },
     {
       path: '/:pathMatch(.*)*',

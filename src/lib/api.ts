@@ -165,7 +165,92 @@ export function renameWorkspace(
   )
 }
 
+export interface Deck {
+  id: string
+  workspaceId: string
+  name: string
+  description: string
+  cardCount: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface DeckFields {
+  name?: string
+  description?: string
+}
+
+function jsonWithToken(accessToken: string, method: string, body: unknown): RequestInit {
+  return {
+    method,
+    headers: { 'Content-Type': 'application/json', ...bearer(accessToken) },
+    body: JSON.stringify(body),
+  }
+}
+
+function decksPath(workspaceId: string, deckId?: string): string {
+  const base = `/workspaces/${encodeURIComponent(workspaceId)}/decks`
+  return deckId ? `${base}/${encodeURIComponent(deckId)}` : base
+}
+
+export function listDecks(
+  accessToken: string,
+  workspaceId: string,
+  fetchImpl: typeof fetch = fetch,
+) {
+  return request<{ decks: Deck[] }>(
+    decksPath(workspaceId),
+    { headers: bearer(accessToken) },
+    fetchImpl,
+  )
+}
+
+export function createDeck(
+  accessToken: string,
+  workspaceId: string,
+  fields: DeckFields,
+  fetchImpl: typeof fetch = fetch,
+) {
+  return request<{ deck: Deck }>(
+    decksPath(workspaceId),
+    jsonWithToken(accessToken, 'POST', fields),
+    fetchImpl,
+  )
+}
+
+export function getDeck(
+  accessToken: string,
+  workspaceId: string,
+  deckId: string,
+  fetchImpl: typeof fetch = fetch,
+) {
+  return request<{ deck: Deck }>(
+    decksPath(workspaceId, deckId),
+    { headers: bearer(accessToken) },
+    fetchImpl,
+  )
+}
+
+export function updateDeck(
+  accessToken: string,
+  workspaceId: string,
+  deckId: string,
+  fields: DeckFields,
+  fetchImpl: typeof fetch = fetch,
+) {
+  return request<{ deck: Deck }>(
+    decksPath(workspaceId, deckId),
+    jsonWithToken(accessToken, 'PATCH', fields),
+    fetchImpl,
+  )
+}
+
 const MESSAGES: Record<string, string> = {
+  invalid_deck_name: 'Give the deck a name of up to 100 characters.',
+  invalid_description: 'Keep the description to 280 characters.',
+  deck_name_taken: 'This workspace already has a deck with that name.',
+  deck_limit: 'This workspace has reached the limit of 200 decks.',
+  deck_not_found: "That deck doesn't exist, or it isn't yours.",
   invalid_name: 'Give the workspace a name of up to 60 characters.',
   workspace_limit: 'You have reached the limit of 25 workspaces.',
   workspace_not_found: "That workspace doesn't exist, or it isn't yours.",

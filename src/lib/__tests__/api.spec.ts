@@ -3,11 +3,13 @@ import {
   ApiError,
   authStart,
   authVerify,
+  createDeck,
   createWorkspace,
   errorMessage,
   getHealth,
   getMe,
   renameWorkspace,
+  updateDeck,
 } from '../api'
 
 afterEach(() => vi.unstubAllEnvs())
@@ -116,5 +118,35 @@ describe('workspace requests', () => {
 
   it('maps workspace errors to messages', () => {
     expect(errorMessage(new ApiError('workspace_limit', 409))).toMatch('25')
+  })
+})
+
+describe('deck requests', () => {
+  it('creates a deck under its workspace', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://api.example.com')
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response(JSON.stringify({ deck: { id: 'd1' } }), { status: 201 }))
+    await createDeck('at', 'w1', { name: 'Verbs', description: '' }, fetchImpl)
+    const [url, init] = fetchImpl.mock.calls[0]!
+    expect(url).toBe('https://api.example.com/workspaces/w1/decks')
+    expect(init?.method).toBe('POST')
+    expect(init?.headers).toMatchObject({ Authorization: 'Bearer at' })
+    expect(JSON.parse(init?.body as string)).toEqual({ name: 'Verbs', description: '' })
+  })
+
+  it('updates a deck with a PATCH', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://api.example.com')
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response(JSON.stringify({ deck: { id: 'd1' } })))
+    await updateDeck('at', 'w1', 'd1', { name: 'Verbos' }, fetchImpl)
+    const [url, init] = fetchImpl.mock.calls[0]!
+    expect(url).toBe('https://api.example.com/workspaces/w1/decks/d1')
+    expect(init?.method).toBe('PATCH')
+  })
+
+  it('explains a duplicate deck name', () => {
+    expect(errorMessage(new ApiError('deck_name_taken', 409))).toMatch('already has a deck')
   })
 })

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { ChevronLeft, FileStack, LoaderCircle, Pencil } from '@lucide/vue'
+import { ChevronLeft, LoaderCircle, Pencil } from '@lucide/vue'
+import WorkspaceDecks from '@/components/WorkspaceDecks.vue'
 import { ApiError, errorMessage, getWorkspace, renameWorkspace, type Workspace } from '@/lib/api'
 import { authed } from '@/lib/auth'
 
@@ -156,20 +157,7 @@ watch(() => props.id, load, { immediate: true })
         </div>
       </div>
 
-      <section
-        class="mt-8 flex flex-col items-center rounded-3xl border border-dashed border-butter-300 bg-white/50 px-6 py-16 text-center dark:border-stone-700 dark:bg-stone-900/40"
-      >
-        <span
-          class="flex size-12 items-center justify-center rounded-2xl bg-butter-100 text-butter-700 dark:bg-butter-400/10 dark:text-butter-300"
-        >
-          <FileStack class="size-6" aria-hidden="true" />
-        </span>
-        <h2 class="mt-4 font-semibold">No decks yet</h2>
-        <p class="mt-1 max-w-sm text-sm text-stone-500 dark:text-stone-400">
-          This is where this workspace's decks will live. Creating decks and importing from Anki
-          come next.
-        </p>
-      </section>
+      <WorkspaceDecks :workspace-id="workspace.id" />
     </template>
   </div>
 </template>

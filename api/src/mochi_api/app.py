@@ -15,7 +15,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from mochi_api import __version__, accounts, auth, workspaces
+from mochi_api import __version__, accounts, auth, decks, workspaces
 from mochi_api.errors import ApiError
 from mochi_api.phone import mask_phone, normalize_us_phone
 
@@ -143,6 +143,26 @@ def rename_workspace(event: Event, workspace_id: str) -> Response:
     return json_response(200, {"workspace": workspaces.rename_workspace(owner, workspace_id, name)})
 
 
+def list_decks(event: Event, workspace_id: str) -> Response:
+    return json_response(200, {"decks": decks.list_decks(user_id(event), workspace_id)})
+
+
+def create_deck(event: Event, workspace_id: str) -> Response:
+    owner = user_id(event)
+    deck = decks.create_deck(owner, workspace_id, json_body(event))
+    return json_response(201, {"deck": deck})
+
+
+def get_deck(event: Event, workspace_id: str, deck_id: str) -> Response:
+    return json_response(200, {"deck": decks.get_deck(user_id(event), workspace_id, deck_id)})
+
+
+def update_deck(event: Event, workspace_id: str, deck_id: str) -> Response:
+    owner = user_id(event)
+    deck = decks.update_deck(owner, workspace_id, deck_id, json_body(event))
+    return json_response(200, {"deck": deck})
+
+
 ROUTES: dict[tuple[str, str], Route] = {
     ("GET", "/health"): health,
     ("POST", "/auth/start"): auth_start,
@@ -158,6 +178,18 @@ ROUTES: dict[tuple[str, str], Route] = {
 PATTERN_ROUTES: list[tuple[str, re.Pattern[str], Callable[..., Response]]] = [
     ("GET", re.compile(r"^/workspaces/(?P<workspace_id>[^/]+)$"), get_workspace),
     ("PATCH", re.compile(r"^/workspaces/(?P<workspace_id>[^/]+)$"), rename_workspace),
+    ("GET", re.compile(r"^/workspaces/(?P<workspace_id>[^/]+)/decks$"), list_decks),
+    ("POST", re.compile(r"^/workspaces/(?P<workspace_id>[^/]+)/decks$"), create_deck),
+    (
+        "GET",
+        re.compile(r"^/workspaces/(?P<workspace_id>[^/]+)/decks/(?P<deck_id>[^/]+)$"),
+        get_deck,
+    ),
+    (
+        "PATCH",
+        re.compile(r"^/workspaces/(?P<workspace_id>[^/]+)/decks/(?P<deck_id>[^/]+)$"),
+        update_deck,
+    ),
 ]
 
 

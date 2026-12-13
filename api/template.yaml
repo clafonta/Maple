@@ -69,11 +69,14 @@ Resources:
           USER_POOL_CLIENT_ID: !Ref UserPoolClient
           ACCOUNTS_TABLE: !Ref AccountsTable
           WORKSPACES_TABLE: !Ref WorkspacesTable
+          DECKS_TABLE: !Ref DecksTable
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref AccountsTable
         - DynamoDBCrudPolicy:
             TableName: !Ref WorkspacesTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref DecksTable
         - Statement:
             - Sid: ReadAppClientSecret
               Effect: Allow
@@ -117,6 +120,38 @@ Resources:
           Properties:
             ApiId: !Ref HttpApi
             Path: /workspaces/{workspaceId}
+            Method: PATCH
+            Auth:
+              Authorizer: CognitoJwt
+        ListDecks:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /workspaces/{workspaceId}/decks
+            Method: GET
+            Auth:
+              Authorizer: CognitoJwt
+        CreateDeck:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /workspaces/{workspaceId}/decks
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwt
+        GetDeck:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /workspaces/{workspaceId}/decks/{deckId}
+            Method: GET
+            Auth:
+              Authorizer: CognitoJwt
+        UpdateDeck:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /workspaces/{workspaceId}/decks/{deckId}
             Method: PATCH
             Auth:
               Authorizer: CognitoJwt
@@ -171,6 +206,30 @@ Resources:
         - AttributeName: ownerId
           KeyType: HASH
         - AttributeName: workspaceId
+          KeyType: RANGE
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      DeletionProtectionEnabled: !If [IsProduction, true, false]
+      SSESpecification:
+        SSEEnabled: true
+
+  # Decks, keyed by owner (Cognito sub) and "<workspaceId>#<deckId>".
+  DecksTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub ${AWS::StackName}-decks
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: ownerId
+          AttributeType: S
+        - AttributeName: deckKey
+          AttributeType: S
+      KeySchema:
+        - AttributeName: ownerId
+          KeyType: HASH
+        - AttributeName: deckKey
           KeyType: RANGE
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
@@ -348,3 +407,5 @@ Outputs:
     Value: !Ref AccountsTable
   WorkspacesTableName:
     Value: !Ref WorkspacesTable
+  DecksTableName:
+    Value: !Ref DecksTable
