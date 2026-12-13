@@ -1,0 +1,14 @@
+# Local secrets (loaded by .envrc via direnv)
+.env
+.env.*
+!.env.example
+
+# Editors / OS
+.idea/
+.DS_Store
+
+# Node / Vite / Amplify
+node_modules/
+dist/
+.amplify/
+amplify_outputs.json
