@@ -247,6 +247,9 @@ Resources:
     Properties:
       CodeUri: sms/
       Handler: sms_sender.handler
+      # Cognito gives custom senders 5 seconds, cold start included. The Encryption SDK loads
+      # slowly on a small share of CPU, and Lambda's CPU grows with memory.
+      MemorySize: 1024
       Timeout: 5
       LoggingConfig:
         LogGroup: !Ref SmsSenderLogs

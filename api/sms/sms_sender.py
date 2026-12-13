@@ -38,7 +38,9 @@ def _decryptor():
     client = aws_encryption_sdk.EncryptionSDKClient(
         commitment_policy=CommitmentPolicy.REQUIRE_ENCRYPT_ALLOW_DECRYPT
     )
-    provider = aws_encryption_sdk.StrictAwsKmsMasterKeyProvider(key_ids=[os.environ["KEY_ARN"]])
+    key_arn = os.environ["KEY_ARN"]
+    provider = aws_encryption_sdk.StrictAwsKmsMasterKeyProvider(key_ids=[key_arn])
+    provider.add_regional_client(key_arn.split(":")[3])  # create the KMS client now, not per code
     return client, provider
 
 
@@ -63,6 +65,14 @@ def send_code(phone: str, code: str) -> str:
         TemplateVariables={"code": code},
     )
     return res["MessageId"]
+
+
+# Cognito waits only 5 seconds for this function, cold starts included. Loading the
+# Encryption SDK and creating the AWS clients is the slow part (about 7.7 s at 256 MB when
+# done in the handler), so do it while Lambda initializes the function instead.
+if os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
+    _decryptor()
+    _sms()
 
 
 def handler(event: dict[str, Any], _context: Any, decrypt=decrypt_code, send=send_code) -> None:
