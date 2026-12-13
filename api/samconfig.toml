@@ -1,0 +1,40 @@
+# AWS SAM settings for the Mochi Python API. One stack per Amplify environment:
+#   sam build && sam deploy --config-env preview
+#   sam build && sam deploy --config-env production
+# Deploys run as mochi-dev (AWS_PROFILE=mochi via .envrc). CloudFormation creates the
+# resources with the mochi-api-cfn-deploy role (docs/aws/mochi-api-cfn-deploy-policy.json).
+version = 0.1
+
+[default.global.parameters]
+region = "us-east-1"
+
+[default.build.parameters]
+cached = true
+
+[default.validate.parameters]
+lint = true
+
+[preview.deploy.parameters]
+stack_name = "mochi-api-preview"
+s3_bucket = "mochi-sam-artifacts-940895147530-us-east-1"
+s3_prefix = "mochi-api-preview"
+region = "us-east-1"
+role_arn = "arn:aws:iam::940895147530:role/mochi-api-cfn-deploy"
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = false
+fail_on_empty_changeset = false
+parameter_overrides = "Environment=\"preview\" AllowedOrigins=\"http://localhost:5173,https://preview-q437--mochi.amplify.app\""
+tags = "project=\"mochi\" environment=\"preview\""
+
+[production.deploy.parameters]
+stack_name = "mochi-api-production"
+s3_bucket = "mochi-sam-artifacts-940895147530-us-east-1"
+s3_prefix = "mochi-api-production"
+region = "us-east-1"
+role_arn = "arn:aws:iam::940895147530:role/mochi-api-cfn-deploy"
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true
+fail_on_empty_changeset = false
+# Set to the production URL (https://...amplify.app or the custom domain) before the first production deploy.
+parameter_overrides = "Environment=\"production\" AllowedOrigins=\"https://REPLACE-WITH-PRODUCTION-URL\""
+tags = "project=\"mochi\" environment=\"production\""

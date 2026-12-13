@@ -3,12 +3,40 @@
 .env.*
 !.env.example
 
+# Amplify Gen 3 local state (never commit)
+.secrets/
+amplify.local.json
+/.amplify/
+
+# Node / Vite
+node_modules
+dist
+dist-ssr
+coverage
+*.local
+*.tsbuildinfo
+.eslintcache
+*.timestamp-*-*.mjs
+__screenshots__/
+
+# Python API (api/)
+.aws-sam/
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Logs
+logs
+*.log
+npm-debug.log*
+
 # Editors / OS
 .idea/
+.vscode/*
+!.vscode/extensions.json
 .DS_Store
+*.sw?
 
-# Node / Vite / Amplify
-node_modules/
-dist/
-.amplify/
-amplify_outputs.json
+/amplify.local.json
