@@ -1,0 +1,25 @@
+// Amplify Gen 3 app settings. Environment variables and secrets are NOT set here:
+// use `aws amplifygen3 var set <KEY> <value> -e <env>`.
+//
+// Careful: `aws amplifygen3 local init` and `local backend add` rewrite this file
+// and drop comments, `routes` and `spa_fallback`. Save a copy before running them.
+{
+  "name": "mochi",
+  "deploy": {
+    "install": "npm ci",
+    "build": "npm run build",
+    "output_directory": "dist"
+  },
+  // Vue Router uses HTML5 history: serve index.html for client-side routes.
+  "spa_fallback": "/index.html",
+  "env": {
+    "preview": {},
+    "production": {}
+  },
+  "backend": {
+    "auth": {
+      "appName": "Mochi",
+      "emailAndPassword": { "enabled": true }
+    }
+  }
+}

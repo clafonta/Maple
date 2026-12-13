@@ -1,0 +1,5 @@
+# Not part of the web app build: the Python API deploys separately with AWS SAM.
+api/
+docs/
+.idea/
+.envrc
