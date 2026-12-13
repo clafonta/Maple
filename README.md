@@ -4,6 +4,8 @@ A spaced-repetition flashcard app for the web, with Anki import and export. Sche
 
 **Status:** skeleton. The stack is wired up end to end; there are no app features yet.
 
+**Live:** https://mochinow.com (production; `www.mochinow.com` redirects there) · https://preview-q437--mochi.amplify.app (preview)
+
 ## Stack
 
 | Area | Choice | Where |
