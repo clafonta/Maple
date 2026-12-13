@@ -105,14 +105,70 @@ export function authSignOut(refreshToken: string, fetchImpl: typeof fetch = fetc
 }
 
 export function getMe(accessToken: string, fetchImpl: typeof fetch = fetch) {
-  return request<{ account: Account }>(
-    '/me',
-    { headers: { Authorization: `Bearer ${accessToken}` } },
+  return request<{ account: Account }>('/me', { headers: bearer(accessToken) }, fetchImpl)
+}
+
+export interface Workspace {
+  id: string
+  name: string
+  createdAt: string
+  updatedAt: string
+}
+
+function bearer(accessToken: string): Record<string, string> {
+  return { Authorization: `Bearer ${accessToken}` }
+}
+
+export function listWorkspaces(accessToken: string, fetchImpl: typeof fetch = fetch) {
+  return request<{ workspaces: Workspace[] }>(
+    '/workspaces',
+    { headers: bearer(accessToken) },
+    fetchImpl,
+  )
+}
+
+export function createWorkspace(
+  accessToken: string,
+  name: string,
+  fetchImpl: typeof fetch = fetch,
+) {
+  const init = post({ name })
+  return request<{ workspace: Workspace }>(
+    '/workspaces',
+    { ...init, headers: { ...init.headers, ...bearer(accessToken) } },
+    fetchImpl,
+  )
+}
+
+export function getWorkspace(accessToken: string, id: string, fetchImpl: typeof fetch = fetch) {
+  return request<{ workspace: Workspace }>(
+    `/workspaces/${encodeURIComponent(id)}`,
+    { headers: bearer(accessToken) },
+    fetchImpl,
+  )
+}
+
+export function renameWorkspace(
+  accessToken: string,
+  id: string,
+  name: string,
+  fetchImpl: typeof fetch = fetch,
+) {
+  return request<{ workspace: Workspace }>(
+    `/workspaces/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...bearer(accessToken) },
+      body: JSON.stringify({ name }),
+    },
     fetchImpl,
   )
 }
 
 const MESSAGES: Record<string, string> = {
+  invalid_name: 'Give the workspace a name of up to 60 characters.',
+  workspace_limit: 'You have reached the limit of 25 workspaces.',
+  workspace_not_found: "That workspace doesn't exist, or it isn't yours.",
   invalid_phone: 'Enter a 10-digit US phone number.',
   code_mismatch: "That code doesn't match. Check the text and try again.",
   code_expired: 'That code expired. Send a new one.',

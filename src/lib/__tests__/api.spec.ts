@@ -1,5 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, authStart, authVerify, errorMessage, getHealth, getMe } from '../api'
+import {
+  ApiError,
+  authStart,
+  authVerify,
+  createWorkspace,
+  errorMessage,
+  getHealth,
+  getMe,
+  renameWorkspace,
+} from '../api'
 
 afterEach(() => vi.unstubAllEnvs())
 
@@ -74,5 +83,38 @@ describe('auth requests', () => {
     await getMe('at', fetchImpl)
     const init = fetchImpl.mock.calls[0]![1]
     expect(init?.headers).toMatchObject({ Authorization: 'Bearer at' })
+  })
+})
+
+describe('workspace requests', () => {
+  it('creates with a POST carrying the token and name', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://api.example.com')
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response(JSON.stringify({ workspace: { id: 'w1' } }), { status: 201 }))
+    await createWorkspace('at', 'Spanish', fetchImpl)
+    const [url, init] = fetchImpl.mock.calls[0]!
+    expect(url).toBe('https://api.example.com/workspaces')
+    expect(init?.method).toBe('POST')
+    expect(init?.headers).toMatchObject({
+      Authorization: 'Bearer at',
+      'Content-Type': 'application/json',
+    })
+    expect(JSON.parse(init?.body as string)).toEqual({ name: 'Spanish' })
+  })
+
+  it('renames with a PATCH to the workspace', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://api.example.com')
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response(JSON.stringify({ workspace: { id: 'w1' } })))
+    await renameWorkspace('at', 'w1', 'Español', fetchImpl)
+    const [url, init] = fetchImpl.mock.calls[0]!
+    expect(url).toBe('https://api.example.com/workspaces/w1')
+    expect(init?.method).toBe('PATCH')
+  })
+
+  it('maps workspace errors to messages', () => {
+    expect(errorMessage(new ApiError('workspace_limit', 409))).toMatch('25')
   })
 })

@@ -27,14 +27,11 @@ from typing import Any
 
 from botocore.exceptions import ClientError
 
+from mochi_api.errors import ApiError
 
-class AuthError(Exception):
-    """An error to show the user: a stable code for the app plus an HTTP status."""
 
-    def __init__(self, code: str, status: int = 400, message: str = ""):
-        super().__init__(message or code)
-        self.code = code
-        self.status = status
+class AuthError(ApiError):
+    """A sign-in error to show the user."""
 
 
 # Cognito error names -> (code for the app, HTTP status)

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { LoaderCircle, LogOut, Phone, CalendarDays } from '@lucide/vue'
+import { RouterLink } from 'vue-router'
+import { ArrowRight, LoaderCircle, LogOut, Phone, CalendarDays } from '@lucide/vue'
 import { useAuth } from '@/lib/auth'
 import { displayPhone } from '@/lib/phone'
 
@@ -33,7 +34,7 @@ async function onSignOut() {
   >
     <h2 id="account-title" class="text-xl font-semibold tracking-tight">You're signed in</h2>
     <p class="mt-1 text-sm text-stone-500 dark:text-stone-400">
-      Mochi remembers you on this device. Your decks will live here soon.
+      Mochi remembers you on this device. Your decks live in your workspaces.
     </p>
 
     <dl class="mt-6 space-y-3 text-sm">
@@ -51,9 +52,17 @@ async function onSignOut() {
       </div>
     </dl>
 
+    <RouterLink
+      to="/workspaces"
+      class="mt-8 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-butter-400 px-4 py-3 font-semibold text-butter-950 shadow-sm transition hover:bg-butter-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-butter-600 dark:bg-butter-300 dark:hover:bg-butter-200"
+    >
+      Go to my workspaces
+      <ArrowRight class="size-5" aria-hidden="true" />
+    </RouterLink>
+
     <button
       type="button"
-      class="mt-8 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-stone-200 px-4 py-2.5 text-sm font-medium text-stone-700 transition hover:bg-butter-50 disabled:opacity-50 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-stone-800"
+      class="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-stone-200 px-4 py-2.5 text-sm font-medium text-stone-700 transition hover:bg-butter-50 disabled:opacity-50 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-stone-800"
       :disabled="signingOut"
       @click="onSignOut"
     >

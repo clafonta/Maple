@@ -72,6 +72,20 @@ export async function accessToken(): Promise<string> {
   return tokens.accessToken
 }
 
+/**
+ * Call the API as the signed-in user. If the access token was rejected (expired early or
+ * revoked), refresh once and retry; a failed refresh signs the user out.
+ */
+export async function authed<T>(call: (accessToken: string) => Promise<T>): Promise<T> {
+  try {
+    return await call(await accessToken())
+  } catch (err) {
+    if (!(err instanceof ApiError) || err.status !== 401 || !tokens) throw err
+    await refresh()
+    return call(await accessToken())
+  }
+}
+
 /** Restore the session from localStorage, then sync the account from AWS. */
 async function init() {
   if (started) return

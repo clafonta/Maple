@@ -1,10 +1,31 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import HomeView from '@/views/HomeView.vue'
+import { useAuth } from '@/lib/auth'
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    /** Only for signed-in users; everyone else goes to the home page to sign in. */
+    requiresAuth?: boolean
+  }
+}
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
     { path: '/', name: 'home', component: HomeView },
+    {
+      path: '/workspaces',
+      name: 'workspaces',
+      component: () => import('@/views/WorkspacesView.vue'),
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/workspaces/:id',
+      name: 'workspace',
+      component: () => import('@/views/WorkspaceView.vue'),
+      props: true,
+      meta: { requiresAuth: true },
+    },
     { path: '/status', name: 'status', component: () => import('@/views/StatusView.vue') },
     {
       path: '/:pathMatch(.*)*',
@@ -12,6 +33,12 @@ const router = createRouter({
       component: () => import('@/views/NotFoundView.vue'),
     },
   ],
+})
+
+// The session is read from localStorage synchronously when the app starts, so the
+// signed-in state is known before the first navigation finishes.
+router.beforeEach((to) => {
+  if (to.meta.requiresAuth && useAuth().state.status === 'signed-out') return { name: 'home' }
 })
 
 export default router

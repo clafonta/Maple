@@ -68,9 +68,12 @@ Resources:
           USER_POOL_ID: !Ref UserPool
           USER_POOL_CLIENT_ID: !Ref UserPoolClient
           ACCOUNTS_TABLE: !Ref AccountsTable
+          WORKSPACES_TABLE: !Ref WorkspacesTable
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref AccountsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WorkspacesTable
         - Statement:
             - Sid: ReadAppClientSecret
               Effect: Allow
@@ -83,6 +86,38 @@ Resources:
             ApiId: !Ref HttpApi
             Path: /me
             Method: GET
+            Auth:
+              Authorizer: CognitoJwt
+        ListWorkspaces:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /workspaces
+            Method: GET
+            Auth:
+              Authorizer: CognitoJwt
+        CreateWorkspace:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /workspaces
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwt
+        GetWorkspace:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /workspaces/{workspaceId}
+            Method: GET
+            Auth:
+              Authorizer: CognitoJwt
+        RenameWorkspace:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /workspaces/{workspaceId}
+            Method: PATCH
             Auth:
               Authorizer: CognitoJwt
         Any:
@@ -113,6 +148,30 @@ Resources:
       KeySchema:
         - AttributeName: userId
           KeyType: HASH
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      DeletionProtectionEnabled: !If [IsProduction, true, false]
+      SSESpecification:
+        SSEEnabled: true
+
+  # Each user's workspaces, keyed by owner (Cognito sub) and workspace ID.
+  WorkspacesTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub ${AWS::StackName}-workspaces
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: ownerId
+          AttributeType: S
+        - AttributeName: workspaceId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: ownerId
+          KeyType: HASH
+        - AttributeName: workspaceId
+          KeyType: RANGE
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
       DeletionProtectionEnabled: !If [IsProduction, true, false]
@@ -287,3 +346,5 @@ Outputs:
     Value: !Ref UserPool
   AccountsTableName:
     Value: !Ref AccountsTable
+  WorkspacesTableName:
+    Value: !Ref WorkspacesTable
