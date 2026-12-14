@@ -5,7 +5,7 @@
 //   Flip   - reveal the answer and rate yourself, as in Anki
 // The server picks the next card and runs FSRS; each rating returns the next state.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, Check, LoaderCircle, PartyPopper, Undo2, X } from '@lucide/vue'
 import CardFace from '@/components/CardFace.vue'
 import {
@@ -24,6 +24,8 @@ import { checkAnswer, diffAnswer, normalize, typedRating, type DiffPart } from '
 import { cardFaces, choiceRating, intervalLabel } from '@/lib/cards'
 
 const props = defineProps<{ id: string; deckId: string }>()
+const route = useRoute()
+const router = useRouter()
 
 type Mode = 'type' | 'choose' | 'flip'
 const MODE_KEY = 'mochi.studyMode'
@@ -104,14 +106,17 @@ function setMode(m: Mode) {
 }
 
 async function load() {
+  const firstCard = typeof route.query.first === 'string' ? route.query.first : undefined
   loading.value = true
   notFound.value = false
   error.value = ''
   try {
     const [d, s] = await Promise.all([
       authed((t) => getDeck(t, props.id, props.deckId)),
-      authed((t) => getStudy(t, props.id, props.deckId, tz)),
+      authed((t) => getStudy(t, props.id, props.deckId, tz, fetch, firstCard)),
     ])
+    // Only the first load: drop ?first= so a reload goes back to the usual order.
+    if (firstCard) void router.replace({ query: {} })
     deck.value = d.deck
     show(s)
   } catch (err) {

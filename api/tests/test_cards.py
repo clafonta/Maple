@@ -614,3 +614,29 @@ def test_import_matches_exported_note_ids(deck):
     assert added["added"] == 1
     notes_ = call("GET", f"{base}/notes")[1]["notes"]
     assert [n.get("guid") for n in notes_ if n["fields"]["front"] == "comer"] == ["Qz1"]
+
+
+def test_study_can_start_with_a_new_card(deck):
+    base, ws, d = deck
+    call("PATCH", f"/workspaces/{ws}/decks/{d}", {"newPerDay": 1})
+    older = add(base, "hablar", "to speak")
+    newest = add(base, "vivir", "to live", style="basic_reversed")
+    first_id = newest["cards"][0]["id"]
+
+    plain = call("GET", f"{base}/study")[1]
+    assert plain["card"]["id"] == older["cards"][0]["id"]
+    # Starts with the new card even though the day's one new card is another.
+    state = call("GET", f"{base}/study", query={"first": first_id})[1]
+    assert state["card"]["id"] == first_id
+    assert state["counts"]["new"] == 2
+    assert state["card"]["fields"]["front"] == "vivir"
+
+    # Ignored once studied, and for bad or foreign IDs.
+    assert call("POST", f"{base}/cards/{first_id}/review", {"rating": 3})[0] == 200
+    plain = call("GET", f"{base}/study")
+    for bad in (first_id, "nope", "a" * 32 + "-0", older["cards"][0]["id"].replace("-0", "-7")):
+        assert call("GET", f"{base}/study", query={"first": bad}) == plain
+    assert (
+        call("GET", f"{base}/study", query={"first": older["cards"][0]["id"]}, sub="user-2")[0]
+        == 404
+    )

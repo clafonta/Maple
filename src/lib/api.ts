@@ -432,8 +432,10 @@ export function getStudy(
   deckId: string,
   tz: string,
   fetchImpl: typeof fetch = fetch,
+  first?: string,
 ) {
-  const q = new URLSearchParams({ tz }).toString()
+  // first: a new card to start with (Study now after adding it).
+  const q = new URLSearchParams(first ? { tz, first } : { tz }).toString()
   return request<StudyState>(
     `${decksPath(workspaceId, deckId)}/study?${q}`,
     { headers: bearer(accessToken) },

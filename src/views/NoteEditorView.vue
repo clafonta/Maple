@@ -47,15 +47,17 @@ const tagText = ref('')
 const saving = ref(false)
 const saveError = ref('')
 const added = ref(0) // notes added in this visit, for the "Added" confirmation
-const lastAdded = ref<{ text: string; cards: number } | null>(null)
+const lastAdded = ref<{ text: string; cards: number; firstCard?: string } | null>(null)
 const confirmingDelete = ref(false)
 const deleting = ref(false)
 const frontField = ref<HTMLTextAreaElement>()
 
 const deckLink = computed(() => ({ name: 'deck', params: { id: props.id, deckId: props.deckId } }))
+// Study now starts with the card just added (its first card, for reversed and cloze notes).
 const studyLink = computed(() => ({
   name: 'study',
   params: { id: props.id, deckId: props.deckId },
+  query: lastAdded.value?.firstCard ? { first: lastAdded.value.firstCard } : {},
 }))
 
 async function load() {
@@ -127,6 +129,7 @@ async function save(addAnother: boolean) {
       lastAdded.value = {
         text: created.style === 'cloze' ? clozePlain(created.fields.front) : created.fields.front,
         cards: created.cards.length,
+        firstCard: created.cards[0]?.id,
       }
       if (addAnother) {
         // Keep the style and tags: people tend to add a run of similar cards.

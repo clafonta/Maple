@@ -358,3 +358,20 @@ def undo(
     if was_new and log.get("newDay"):
         decks.uncount_new_started(owner_id, workspace_id, deck_id, log["newDay"])
     return study_state(owner_id, workspace_id, deck_id, tz_name, now, first=res["Attributes"])
+
+
+def new_card_item(owner_id: str, workspace_id: str, deck_id: str, card_id: str | None):
+    """The card to show first when opening study right after adding it: only a card of this
+    deck that hasn't been studied yet. Anything else (a bad ID, a card already reviewed in
+    another tab) is ignored, and the queue goes in its usual order."""
+    if not card_id:
+        return None
+    try:
+        note_id, template = notes.parse_card_id(card_id)
+    except ApiError:
+        return None
+    key = notes.card_key(workspace_id, deck_id, note_id, template)
+    item = notes.cards_table().get_item(Key={"ownerId": owner_id, "cardKey": key}).get("Item")
+    if item is None or notes.card_status(item) != "new":
+        return None
+    return item

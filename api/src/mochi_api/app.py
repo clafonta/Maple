@@ -196,8 +196,13 @@ def delete_note(event: Event, workspace_id: str, deck_id: str, note_id: str) -> 
 
 
 def get_study(event: Event, workspace_id: str, deck_id: str) -> Response:
-    tz = (event.get("queryStringParameters") or {}).get("tz")
-    return json_response(200, study.study_state(user_id(event), workspace_id, deck_id, tz))
+    query = event.get("queryStringParameters") or {}
+    owner = user_id(event)
+    # ?first=<cardId>: "Study now" after adding a card starts with that card.
+    first = study.new_card_item(owner, workspace_id, deck_id, query.get("first"))
+    return json_response(
+        200, study.study_state(owner, workspace_id, deck_id, query.get("tz"), first=first)
+    )
 
 
 def review_card(event: Event, workspace_id: str, deck_id: str, card_id: str) -> Response:
