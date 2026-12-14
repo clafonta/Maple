@@ -94,7 +94,7 @@ describe('column roles', () => {
   it('uses Anki column headers, then names, then the first free columns', () => {
     expect(defaultRoles(4, { guidColumn: 0, notetypeColumn: 1 })).toEqual([
       'guid',
-      'ignore',
+      'notetype',
       'front',
       'back',
     ])

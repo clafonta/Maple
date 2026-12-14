@@ -302,7 +302,7 @@ export function htmlToText(html: string): string {
 
 // ------------------------------------------------------------------ column mapping
 
-export type ColumnRole = 'front' | 'back' | 'tags' | 'guid' | 'ignore'
+export type ColumnRole = 'front' | 'back' | 'tags' | 'guid' | 'notetype' | 'ignore'
 
 const NAME_ROLES: Record<string, ColumnRole> = {
   front: 'front',
@@ -320,6 +320,8 @@ const NAME_ROLES: Record<string, ColumnRole> = {
   tags: 'tags',
   tag: 'tags',
   guid: 'guid',
+  'note type': 'notetype',
+  notetype: 'notetype',
 }
 
 export function roleForName(name: string): ColumnRole | undefined {
@@ -351,7 +353,7 @@ export function defaultRoles(
   }
   set(headers.guidColumn, 'guid')
   set(headers.tagsColumn, 'tags')
-  set(headers.notetypeColumn, 'ignore')
+  set(headers.notetypeColumn, 'notetype')
   set(headers.deckColumn, 'ignore')
 
   const taken = new Set<ColumnRole>(roles.filter((r) => r !== 'ignore'))
@@ -383,6 +385,8 @@ export interface MappedNote {
   /** Undefined when the file has no tags, so updates keep a note's existing tags. */
   tags?: string[]
   guid?: string
+  /** The row's note type, from a note type column ("Basic", "Cloze"...). */
+  notetype?: string
 }
 
 /** Apply the column roles to the rows. */
@@ -392,7 +396,7 @@ export function mapRows(
   options: { html: boolean; extraTags?: string[] },
 ): MappedNote[] {
   const col = (role: ColumnRole) => roles.indexOf(role)
-  const [f, b, t, g] = [col('front'), col('back'), col('tags'), col('guid')]
+  const [f, b, t, g, nt] = [col('front'), col('back'), col('tags'), col('guid'), col('notetype')]
   const clean = (s: string | undefined) => {
     const v = (s ?? '').replace(/\r\n?/g, '\n')
     return (options.html ? htmlToText(v) : v).trim()
@@ -409,6 +413,7 @@ export function mapRows(
       note.tags = [...extra, ...own]
     }
     if (g !== -1 && r.cells[g]?.trim()) note.guid = r.cells[g]!.trim()
+    if (nt !== -1 && r.cells[nt]?.trim()) note.notetype = r.cells[nt]!.trim()
     return note
   })
 }

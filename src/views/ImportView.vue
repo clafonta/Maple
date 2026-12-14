@@ -15,6 +15,7 @@ import {
 } from '@/lib/api'
 import { authed } from '@/lib/auth'
 import { clozeNumbers, noteTemplates, STYLE_LABELS } from '@/lib/cards'
+import { styleForNotetype } from '@/lib/csvExport'
 import {
   DELIMITERS,
   ENCODINGS,
@@ -158,18 +159,25 @@ const notes = computed<MappedNote[]>(() =>
 const tooMany = computed(() => notes.value.length > MAX_ROWS)
 
 /** Problems the API would refuse anyway, shown before importing. */
+/** A row's card style: from its note type column when it has one, else the chosen style. */
+function rowStyle(n: MappedNote): CardStyle | null {
+  if (!n.notetype) return style.value
+  return styleForNotetype(n.notetype) ?? null
+}
+
 function rowProblem(n: MappedNote): string | null {
+  const s = rowStyle(n)
+  if (!s) return `Note type “${n.notetype}” isn't supported yet.`
   if (!n.front) return 'Front is empty.'
-  if (style.value === 'cloze' && !clozeNumbers(n.front).length)
+  if (s === 'cloze' && !clozeNumbers(n.front).length)
     return 'No cloze deletion like {{c1::text}} in the Text column.'
-  if (style.value === 'basic_reversed' && !n.back)
-    return 'Back is empty (a reversed card needs one).'
+  if (s === 'basic_reversed' && !n.back) return 'Back is empty (a reversed card needs one).'
   if (n.front.length > 5000 || n.back.length > 5000) return 'A field is over 5,000 characters.'
   return null
 }
 const ready = computed(() => notes.value.filter((n) => !rowProblem(n)))
 const cardTotal = computed(() =>
-  ready.value.reduce((sum, n) => sum + noteTemplates(style.value, n.front).length, 0),
+  ready.value.reduce((sum, n) => sum + noteTemplates(rowStyle(n)!, n.front).length, 0),
 )
 const rowProblems = computed(() => [
   ...parsed.value.problems,
@@ -184,8 +192,8 @@ const fileNotices = computed(() => {
   const h = headers.value
   if (h.deck || h.deckColumn !== undefined)
     out.push(`The file names Anki decks; every card goes into ${deck.value?.name ?? 'this deck'}.`)
-  if (h.notetypeColumn !== undefined)
-    out.push('The file has a note type column; every row uses the style chosen below.')
+  if (roles.value.includes('notetype'))
+    out.push("Each row's note type sets its card style; rows without one use the style below.")
   return out
 })
 
@@ -199,6 +207,7 @@ const ROLE_LABELS = computed<Record<ColumnRole, string>>(() => ({
   back: style.value === 'cloze' ? 'Back Extra' : 'Back',
   tags: 'Tags',
   guid: 'GUID',
+  notetype: 'Note type',
   ignore: 'Ignore',
 }))
 
@@ -217,12 +226,20 @@ async function runImport() {
   importError.value = ''
   result.value = { added: 0, updated: 0, unchanged: 0, skipped: 0 }
   refused.value = []
-  for (let start = 0; start < rows.length; start += BATCH) {
-    const batch = rows.slice(start, start + BATCH)
+  // Each request has one card style: batch consecutive rows of the same style.
+  const batches: { style: CardStyle; rows: MappedNote[] }[] = []
+  for (const row of rows) {
+    const s = rowStyle(row)!
+    const last = batches[batches.length - 1]
+    if (last && last.style === s && last.rows.length < BATCH) last.rows.push(row)
+    else batches.push({ style: s, rows: [row] })
+  }
+  let sent = 0
+  for (const { style: batchStyle, rows: batch } of batches) {
     try {
       const res = await authed((t) =>
         importNotes(t, props.id, props.deckId, {
-          style: style.value,
+          style: batchStyle,
           duplicates: duplicates.value,
           notes: batch.map(({ front, back, tags, guid }) => ({ front, back, tags, guid })),
         }),
@@ -242,7 +259,8 @@ async function runImport() {
       importError.value = `${errorMessage(err)} Stopped at line ${batch[0]!.line}; rows before it were imported.`
       break
     }
-    progress.value = Math.min(start + BATCH, rows.length)
+    sent += batch.length
+    progress.value = sent
   }
   step.value = 'done'
 }
@@ -530,13 +548,7 @@ const segment = (on: boolean) =>
               {{ ready.length === 1 ? 'note' : 'notes' }}
             </button>
             <span class="text-sm text-stone-500 dark:text-stone-400">
-              {{
-                style === 'cloze'
-                  ? `${cardTotal.toLocaleString()} cards, one per cloze number`
-                  : style === 'basic_reversed'
-                    ? `${(ready.length * 2).toLocaleString()} cards, front and reverse`
-                    : 'One card each'
-              }}
+              {{ cardTotal.toLocaleString() }} {{ cardTotal === 1 ? 'card' : 'cards' }}
             </span>
           </div>
         </template>

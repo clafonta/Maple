@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { ChevronRight, FileStack, Layers, LoaderCircle, Plus } from '@lucide/vue'
+import { ChevronRight, Download, FileStack, Layers, LoaderCircle, Plus } from '@lucide/vue'
 import DeckForm from '@/components/DeckForm.vue'
 import { createDeck, errorMessage, listDecks, type Deck } from '@/lib/api'
 import { authed } from '@/lib/auth'
@@ -59,14 +59,22 @@ watch(() => props.workspaceId, load, { immediate: true })
   <section class="mt-8" aria-labelledby="decks-title">
     <div class="flex items-center justify-between gap-4">
       <h2 id="decks-title" class="text-lg font-semibold">Decks</h2>
-      <button
-        v-if="!loading && !loadError && !creating && decks.length > 0"
-        type="button"
-        class="inline-flex items-center gap-2 rounded-xl bg-butter-400 px-3.5 py-2 text-sm font-semibold text-butter-950 shadow-sm transition hover:bg-butter-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-butter-600 dark:bg-butter-300 dark:hover:bg-butter-200"
-        @click="openForm"
-      >
-        <Plus class="size-4" aria-hidden="true" /> New deck
-      </button>
+      <div v-if="!loading && !loadError && !creating && decks.length > 0" class="flex gap-2">
+        <RouterLink
+          v-if="decks.some((d) => d.cardCount > 0)"
+          :to="{ name: 'workspace-export', params: { id: workspaceId } }"
+          class="inline-flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-stone-600 transition hover:bg-butter-100 hover:text-stone-900 dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-100"
+        >
+          <Download class="size-4" aria-hidden="true" /> Export all
+        </RouterLink>
+        <button
+          type="button"
+          class="inline-flex items-center gap-2 rounded-xl bg-butter-400 px-3.5 py-2 text-sm font-semibold text-butter-950 shadow-sm transition hover:bg-butter-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-butter-600 dark:bg-butter-300 dark:hover:bg-butter-200"
+          @click="openForm"
+        >
+          <Plus class="size-4" aria-hidden="true" /> New deck
+        </button>
+      </div>
     </div>
 
     <div v-if="loading" class="mt-10 flex justify-center">

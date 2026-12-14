@@ -269,6 +269,8 @@ export interface Note {
   style: CardStyle
   fields: NoteFields
   tags: string[]
+  /** Set for notes imported with a GUID (from Anki); exports use it. */
+  guid?: string
   cards: CardSummary[]
   createdAt: string
   updatedAt: string

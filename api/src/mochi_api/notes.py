@@ -199,6 +199,7 @@ def public_note(item: dict[str, Any], card_items: list[dict[str, Any]]) -> dict[
         "style": item["style"],
         "fields": {"front": item["front"], "back": item.get("back", "")},
         "tags": list(item.get("tags", [])),
+        **({"guid": item["guid"]} if item.get("guid") else {}),
         "cards": [public_card(c) for c in sorted(card_items, key=lambda c: int(c["template"]))],
         "createdAt": item["createdAt"],
         "updatedAt": item.get("updatedAt", item["createdAt"]),
@@ -427,7 +428,8 @@ def import_notes(
         raise ApiError("invalid_request", 400, f"notes must be a list of 1-{MAX_IMPORT_BATCH}")
 
     existing = _query_prefix(notes_table(), owner_id, "noteKey", prefix(workspace_id, deck_id))
-    by_guid = {n["guid"]: n for n in existing if n.get("guid")}
+    # Mochi's CSV export writes a note's ID as its GUID when it has none from Anki.
+    by_guid = {n.get("guid") or n["noteId"]: n for n in existing}
     by_front = {
         (n["style"], n["front"]): n for n in sorted(existing, key=lambda n: n["createdAt"])[::-1]
     }

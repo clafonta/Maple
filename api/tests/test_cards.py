@@ -601,3 +601,16 @@ def test_cloze_import(deck):
     )[1]
     assert body["added"] == 1 and body["errors"] == [{"index": 1, "error": "cloze_required"}]
     assert deck_count(base) == 2
+
+
+def test_import_matches_exported_note_ids(deck):
+    base, *_ = deck
+    note = add(base, "hablar", "speak")
+    body = imp(base, [{"front": "hablar", "back": "to speak", "guid": note["id"]}])[1]
+    assert (body["updated"], body["added"]) == (1, 0)
+    assert "guid" not in call("GET", f"{base}/notes/{note['id']}")[1]["note"]
+    # Anki GUIDs are kept and returned.
+    added = imp(base, [{"front": "comer", "back": "to eat", "guid": "Qz1"}])[1]
+    assert added["added"] == 1
+    notes_ = call("GET", f"{base}/notes")[1]["notes"]
+    assert [n.get("guid") for n in notes_ if n["fields"]["front"] == "comer"] == ["Qz1"]
