@@ -60,6 +60,22 @@ def deck_key(workspace_id: str, deck_id: str) -> str:
     return f"{workspace_id}#{deck_id}"
 
 
+DEFAULT_NEW_PER_DAY = 20
+MAX_NEW_PER_DAY = 9999
+
+
+def new_per_day(item: dict[str, Any]) -> int:
+    """How many new cards this deck introduces per day (Anki's default is 20 too)."""
+    return int(item.get("newPerDay", DEFAULT_NEW_PER_DAY))
+
+
+def clean_new_per_day(raw: Any) -> int:
+    # bool is an int in Python; true/false isn't a number of cards.
+    if isinstance(raw, bool) or not isinstance(raw, int) or not 0 <= raw <= MAX_NEW_PER_DAY:
+        raise ApiError("invalid_new_per_day", 400)
+    return raw
+
+
 def public(item: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": item["deckId"],
@@ -67,6 +83,7 @@ def public(item: dict[str, Any]) -> dict[str, Any]:
         "name": item["name"],
         "description": item.get("description", ""),
         "cardCount": max(int(item.get("cardCount", 0)), 0),
+        "newPerDay": new_per_day(item),
         "createdAt": item["createdAt"],
         "updatedAt": item.get("updatedAt", item["createdAt"]),
     }
@@ -141,7 +158,7 @@ def get_deck(owner_id: str, workspace_id: str, deck_id: str, tbl=None) -> dict[s
 def update_deck(
     owner_id: str, workspace_id: str, deck_id: str, body: dict[str, Any], tbl=None
 ) -> dict[str, Any]:
-    """Change a deck's name and/or description."""
+    """Change a deck's name, description and/or new cards per day."""
     tbl = tbl or table()
     current = get_deck(owner_id, workspace_id, deck_id, tbl)
     sets, values = ["updatedAt = :now"], {":now": now_iso()}
@@ -158,6 +175,9 @@ def update_deck(
     if "description" in body:
         sets.append("description = :description")
         values[":description"] = clean_description(body["description"])
+    if "newPerDay" in body:
+        sets.append("newPerDay = :npd")
+        values[":npd"] = clean_new_per_day(body["newPerDay"])
     if len(sets) == 1:
         raise ApiError("invalid_request", 400, "nothing to change")
     try:

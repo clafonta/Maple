@@ -171,6 +171,8 @@ export interface Deck {
   name: string
   description: string
   cardCount: number
+  /** New cards introduced per day when studying this deck (default 20). */
+  newPerDay: number
   createdAt: string
   updatedAt: string
 }
@@ -178,6 +180,7 @@ export interface Deck {
 export interface DeckFields {
   name?: string
   description?: string
+  newPerDay?: number
 }
 
 function jsonWithToken(accessToken: string, method: string, body: unknown): RequestInit {
@@ -463,6 +466,7 @@ const MESSAGES: Record<string, string> = {
   card_not_found: "That card doesn't exist anymore.",
   card_changed: 'This card was just reviewed somewhere else. Loading the next one.',
   invalid_rating: 'Choose Again, Hard, Good or Easy.',
+  invalid_new_per_day: 'New cards per day must be a whole number from 0 to 9,999.',
   undo_unavailable: "That rating can't be undone anymore.",
   invalid_deck_name: 'Give the deck a name of up to 100 characters.',
   invalid_description: 'Keep the description to 280 characters.',

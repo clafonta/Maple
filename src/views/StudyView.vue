@@ -624,8 +624,12 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
         <template v-if="state.nextDueAt">
           The next card is due {{ formatWhen(state.nextDueAt) }}.
         </template>
+        <template v-else-if="deck?.newPerDay === 0">
+          New cards are paused for this deck. Change “New cards per day” in its settings.
+        </template>
         <template v-else-if="!reviewedCount">
-          You've started today's new cards. More unlock tomorrow.
+          You've started today's {{ deck?.newPerDay }} new cards. More unlock tomorrow, or raise
+          “New cards per day” in the deck's settings.
         </template>
       </p>
       <p v-if="error" class="mt-3 text-sm text-rose-600 dark:text-rose-400" role="alert">

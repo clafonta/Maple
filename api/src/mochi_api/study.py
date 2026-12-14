@@ -3,7 +3,7 @@
 Queue, in order:
   1. learning and relearning cards that are due
   2. review cards that are due (oldest first)
-  3. new cards, up to NEW_PER_DAY started per deck per local day (in the order added)
+  3. new cards, up to the deck's new cards per day (default 20), counted per local day
   4. learning cards due within LEARN_AHEAD, so a short step doesn't end the session early
 
 The server runs FSRS (open-spaced-repetition `fsrs`, default parameters, 90% desired
@@ -25,7 +25,6 @@ from fsrs import Card, Rating, Scheduler, State
 from mochi_api import decks, notes
 from mochi_api.errors import ApiError
 
-NEW_PER_DAY = 20
 CHOICES = 4  # multiple-choice options per card
 LEARN_AHEAD = timedelta(minutes=20)
 SCHEDULER = Scheduler()
@@ -142,7 +141,9 @@ def study_state(
         else:
             learning_ahead.append(item)
 
-    new_left = max(NEW_PER_DAY - decks.new_done_today(deck, local_today(tz_name, now)), 0)
+    new_left = max(
+        decks.new_per_day(deck) - decks.new_done_today(deck, local_today(tz_name, now)), 0
+    )
     new_cards = _query_index("byNew", "newKey", partition, limit=new_left) if new_left else []
 
     queue = (

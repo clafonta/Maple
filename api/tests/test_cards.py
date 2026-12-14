@@ -227,9 +227,11 @@ def test_study_new_card_then_learning_then_review(deck):
     assert sorted(int(log["rating"]) for log in logs) == [3, 3]
 
 
-def test_new_cards_per_day_limit(deck, monkeypatch):
+def test_new_cards_per_day_limit(deck):
     base, ws, d = deck
-    monkeypatch.setattr(study, "NEW_PER_DAY", 2)
+    assert (
+        call("PATCH", f"/workspaces/{ws}/decks/{d}", {"newPerDay": 2})[1]["deck"]["newPerDay"] == 2
+    )
     first = add(base, "uno", "one")
     add(base, "dos", "two")
     add(base, "tres", "three")
@@ -437,9 +439,9 @@ def card_item(ws, d, note_id, template=0):
     return notes.cards_table().get_item(Key={"ownerId": "user-1", "cardKey": key})["Item"]
 
 
-def test_undo_a_new_cards_first_review(deck, monkeypatch):
+def test_undo_a_new_cards_first_review(deck):
     base, ws, d = deck
-    monkeypatch.setattr(study, "NEW_PER_DAY", 1)
+    call("PATCH", f"/workspaces/{ws}/decks/{d}", {"newPerDay": 1})
     first = add(base, "uno", "one")
     add(base, "dos", "two")
     before = card_item(ws, d, first["id"])
@@ -513,3 +515,18 @@ def test_undo_refused_if_the_card_changed_since(deck):
     with pytest.raises(Exception) as exc:
         study.undo("user-1", ws, d, card_id, {}, NOW)
     assert getattr(exc.value, "code", None) == "undo_unavailable"
+
+
+def test_new_per_day_setting(deck):
+    base, ws, d = deck
+    path = f"/workspaces/{ws}/decks/{d}"
+    assert call("GET", path)[1]["deck"]["newPerDay"] == 20  # default
+    for bad in (-1, 10000, 2.5, "5", True, None):
+        assert call("PATCH", path, {"newPerDay": bad}) == (400, {"error": "invalid_new_per_day"})
+    add(base, "uno", "one")
+    assert call("PATCH", path, {"newPerDay": 0})[0] == 200
+    state = study.study_state("user-1", ws, d, None, NOW)
+    assert state["card"] is None and state["counts"]["new"] == 0
+    # Raising the limit mid-day makes more new cards available straight away.
+    call("PATCH", path, {"newPerDay": 5})
+    assert study.study_state("user-1", ws, d, None, NOW)["counts"]["new"] == 1
