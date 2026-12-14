@@ -146,7 +146,7 @@ def test_basic_note_makes_one_card_and_reversed_two(deck):
 def test_validation(deck):
     base, *_ = deck
     for body, code in [
-        ({"style": "cloze", "fields": {"front": "a"}}, "invalid_style"),
+        ({"style": "image_occlusion", "fields": {"front": "a"}}, "invalid_style"),
         ({"fields": {"front": "  "}}, "front_required"),
         ({"style": "basic_reversed", "fields": {"front": "a", "back": ""}}, "back_required"),
         ({"fields": {"front": "x" * 5001}}, "invalid_front"),
@@ -387,7 +387,7 @@ def test_import_validation(deck):
     base, *_ = deck
     assert imp(base, [])[0] == 400
     assert imp(base, [{"front": "a"}] * 101)[0] == 400
-    assert imp(base, [{"front": "a"}], style="cloze") == (400, {"error": "invalid_style"})
+    assert imp(base, [{"front": "a"}], style="typing") == (400, {"error": "invalid_style"})
     assert imp(base, [{"front": "a"}], duplicates="merge")[0] == 400
     status, _ = call(
         "POST", f"{base}/notes/import", {"style": "basic", "notes": [{"front": "a"}]}, sub="user-2"
@@ -530,3 +530,74 @@ def test_new_per_day_setting(deck):
     # Raising the limit mid-day makes more new cards available straight away.
     call("PATCH", path, {"newPerDay": 5})
     assert study.study_state("user-1", ws, d, None, NOW)["counts"]["new"] == 1
+
+
+# ------------------------------------------------------------------ cloze
+
+
+def test_cloze_module():
+    from mochi_api import cloze
+
+    text = "{{c1::Paris}} is the capital of {{c2::France::country}}; {{c1::Lyon}} isn't."
+    assert cloze.numbers(text) == [1, 2]
+    assert cloze.answer(text, 1) == "Paris, Lyon"
+    assert cloze.answer(text, 2) == "France"
+    assert cloze.plain(text) == "Paris is the capital of France; Lyon isn't."
+    assert cloze.numbers("no clozes, {c1::x}") == []
+
+
+def test_cloze_note_makes_one_card_per_number(deck):
+    base, *_ = deck
+    text = "The {{c1::mitochondria}} is the {{c2::powerhouse}} of the {{c3::cell::part}}."
+    note = add(base, text, "Biology 101", style="cloze")
+    assert [c["template"] for c in note["cards"]] == [0, 1, 2]
+    assert deck_count(base) == 3
+    for body, code in [
+        ({"style": "cloze", "fields": {"front": "no deletions"}}, "cloze_required"),
+        ({"style": "cloze", "fields": {"front": "{{c0::zero}}"}}, "invalid_cloze"),
+        ({"style": "cloze", "fields": {"front": "{{c101::big}}"}}, "invalid_cloze"),
+        ({"style": "cloze", "fields": {"front": "{{c1:: }}"}}, "empty_cloze"),
+    ]:
+        assert call("POST", f"{base}/notes", body) == (400, {"error": code})
+
+    # Editing the text adds and removes cards to match the cloze numbers.
+    path = f"{base}/notes/{note['id']}"
+    call("POST", f"{base}/cards/{note['id']}-0/review", {"rating": 3})
+    body = call("PATCH", path, {"fields": {"front": "The {{c1::mitochondria}} ... {{c4::ATP}}"}})[1]
+    cards = body["note"]["cards"]
+    assert [c["template"] for c in cards] == [0, 3]
+    assert cards[0]["status"] == "learning"  # c1 kept its progress
+    assert deck_count(base) == 2
+
+    # Switching between cloze and front/back starts the cards over.
+    body = call("PATCH", path, {"style": "basic", "fields": {"front": "mitochondria"}})[1]
+    assert [(c["template"], c["status"]) for c in body["note"]["cards"]] == [(0, "new")]
+    assert deck_count(base) == 1
+
+
+def test_cloze_study_answers_and_choices(deck):
+    base, ws, d = deck
+    target = add(base, "{{c1::Paris}} is in {{c2::France}}", style="cloze")
+    add(base, "{{c1::Berlin}} is in {{c2::Germany}}", style="cloze")
+    add(base, "{{c1::Rome}} is in Italy", style="cloze")
+    add(base, "hablar", "to speak")  # front/back cards aren't cloze options
+    note = notes._note_item("user-1", ws, d, target["id"])
+    assert study.answer_side(note, 1) == "France"
+    opts = study.choices("user-1", ws, d, note, 0)
+    assert sorted(opts) == ["Berlin", "Germany", "Paris", "Rome"]
+
+    card = study.study_state("user-1", ws, d, None, NOW)["card"]
+    assert card["id"] == f"{target['id']}-0" and card["style"] == "cloze"
+    after = study.review("user-1", ws, d, f"{target['id']}-1", {"rating": 3}, NOW)
+    assert after["counts"]["learning"] == 1
+
+
+def test_cloze_import(deck):
+    base, *_ = deck
+    body = imp(
+        base,
+        [{"front": "{{c1::uno}} = one, {{c2::dos}} = two", "back": ""}, {"front": "no cloze"}],
+        style="cloze",
+    )[1]
+    assert body["added"] == 1 and body["errors"] == [{"index": 1, "error": "cloze_required"}]
+    assert deck_count(base) == 2

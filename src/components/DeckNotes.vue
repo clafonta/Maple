@@ -11,7 +11,7 @@ import {
   type StudyState,
 } from '@/lib/api'
 import { authed } from '@/lib/auth'
-import { STYLE_LABELS } from '@/lib/cards'
+import { cardLabel, clozePlain, STYLE_LABELS } from '@/lib/cards'
 
 const props = defineProps<{ workspaceId: string; deckId: string }>()
 
@@ -183,7 +183,9 @@ watch(() => [props.workspaceId, props.deckId], load, { immediate: true })
             :to="{ name: 'note-edit', params: { id: workspaceId, deckId, noteId: note.id } }"
             class="grid gap-x-6 gap-y-1 px-4 py-3.5 transition hover:bg-butter-50 focus-visible:bg-butter-50 focus-visible:outline-none sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_minmax(0,2fr)] dark:hover:bg-stone-800/60 dark:focus-visible:bg-stone-800/60"
           >
-            <span class="truncate font-medium">{{ note.fields.front }}</span>
+            <span class="truncate font-medium">{{
+              note.style === 'cloze' ? clozePlain(note.fields.front) : note.fields.front
+            }}</span>
             <span class="truncate text-stone-600 dark:text-stone-400">
               {{ note.fields.back || '—' }}
             </span>
@@ -199,8 +201,14 @@ watch(() => [props.workspaceId, props.deckId], load, { immediate: true })
                 :key="card.id"
                 class="rounded-md px-1.5 py-0.5 text-xs font-medium"
                 :class="STATUS[card.status].cls"
-                :title="card.template === 1 ? 'Reverse card' : 'Card'"
-                >{{ card.template === 1 ? '↺ ' : '' }}{{ STATUS[card.status].label }}</span
+                :title="cardLabel(note.style, card.template)"
+                >{{
+                  note.style === 'cloze'
+                    ? `${cardLabel(note.style, card.template)} `
+                    : card.template === 1
+                      ? '↺ '
+                      : ''
+                }}{{ STATUS[card.status].label }}</span
               >
               <span class="sr-only">{{ STYLE_LABELS[note.style] }}</span>
             </span>

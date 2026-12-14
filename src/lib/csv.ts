@@ -315,6 +315,8 @@ const NAME_ROLES: Record<string, ColumnRole> = {
   definition: 'back',
   meaning: 'back',
   translation: 'back',
+  'back extra': 'back',
+  extra: 'back',
   tags: 'tags',
   tag: 'tags',
   guid: 'guid',

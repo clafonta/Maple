@@ -18,7 +18,16 @@ import {
   type Note,
 } from '@/lib/api'
 import { authed } from '@/lib/auth'
-import { cardCount, cardFaces, parseTags, STYLE_LABELS } from '@/lib/cards'
+import {
+  cardFaces,
+  cardLabel,
+  clozeNumbers,
+  MAX_CLOZE,
+  nextClozeNumber,
+  noteTemplates,
+  parseTags,
+  STYLE_LABELS,
+} from '@/lib/cards'
 
 const props = defineProps<{ id: string; deckId: string; noteId?: string }>()
 const router = useRouter()
@@ -73,7 +82,28 @@ async function load() {
 }
 
 const missingBack = computed(() => style.value === 'basic_reversed' && !back.value.trim())
-const canSave = computed(() => !!front.value.trim() && !missingBack.value && !saving.value)
+const isCloze = computed(() => style.value === 'cloze')
+const missingCloze = computed(() => isCloze.value && clozeNumbers(front.value).length === 0)
+const canSave = computed(
+  () => !!front.value.trim() && !missingBack.value && !missingCloze.value && !saving.value,
+)
+
+/** Wrap the selected text in a cloze deletion: a new number, or with `same` the last one. */
+async function addCloze(same = false) {
+  const el = frontField.value
+  if (!el) return
+  const next = nextClozeNumber(front.value)
+  const n = same ? Math.max(next - 1, 1) : Math.min(next, MAX_CLOZE)
+  const [start, end] = [el.selectionStart, el.selectionEnd]
+  const selected = front.value.slice(start, end)
+  const open = `{{c${n}::`
+  front.value = `${front.value.slice(0, start)}${open}${selected}}}${front.value.slice(end)}`
+  await nextTick()
+  el.focus()
+  // With a selection, put the cursor after the deletion; without, inside it to type.
+  const pos = selected ? start + open.length + selected.length + 2 : start + open.length
+  el.setSelectionRange(pos, pos)
+}
 
 async function save(addAnother: boolean) {
   if (!canSave.value) return
@@ -121,29 +151,45 @@ async function remove() {
 }
 
 // Ctrl/Cmd+Enter saves (and keeps adding, on the new-card page), as in Anki.
+// Ctrl/Cmd+Shift+C adds a cloze deletion (with Alt, the same number again), as in Anki.
 function onKeydown(e: KeyboardEvent) {
+  if (isCloze.value && e.shiftKey && (e.metaKey || e.ctrlKey) && e.code === 'KeyC') {
+    e.preventDefault()
+    void addCloze(e.altKey)
+    return
+  }
   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
     e.preventDefault()
     void save(isNew.value)
   }
 }
 
-const previews = computed(() =>
-  Array.from({ length: cardCount(style.value) }, (_, t) => ({
+const previews = computed(() => {
+  const fields = { front: front.value.trim(), back: back.value.trim() }
+  const templates = noteTemplates(style.value, fields.front)
+  return (templates.length ? templates : [0]).map((t) => ({
     template: t,
-    ...cardFaces({ front: front.value.trim(), back: back.value.trim() }, t),
-  })),
-)
+    ...cardFaces(fields, t, style.value),
+  }))
+})
 
 const reviewedCards = computed(
   () => note.value?.cards.filter((c) => c.status !== 'new').length ?? 0,
 )
-const losesReverseHistory = computed(
-  () =>
-    !isNew.value &&
-    style.value === 'basic' &&
-    note.value?.cards.some((c) => c.template === 1 && c.status !== 'new'),
-)
+/** A warning when saving would delete review history. */
+const historyWarning = computed(() => {
+  if (isNew.value || !note.value) return ''
+  const reviewed = note.value.cards.filter((c) => c.status !== 'new')
+  if (!reviewed.length) return ''
+  if ((note.value.style === 'cloze') !== isCloze.value)
+    return `Switching ${isCloze.value ? 'to' : 'from'} Cloze starts these cards over and deletes their review history.`
+  const keep = new Set(noteTemplates(style.value, front.value))
+  const lost = reviewed.filter((c) => !keep.has(c.template))
+  if (!lost.length) return ''
+  return isCloze.value
+    ? `Removing ${lost.map((c) => `c${c.template + 1}`).join(', ')} deletes ${lost.length === 1 ? 'its card' : 'their cards'} and review history.`
+    : 'Switching to Basic deletes the reverse card and its review history.'
+})
 
 watch(() => [props.id, props.deckId, props.noteId], load, { immediate: true })
 
@@ -205,7 +251,7 @@ const field =
             class="mt-1.5 inline-flex rounded-xl border border-stone-200 bg-white p-1 dark:border-stone-700 dark:bg-stone-900"
           >
             <label
-              v-for="s in ['basic', 'basic_reversed'] as const"
+              v-for="s in ['basic', 'basic_reversed', 'cloze'] as const"
               :key="s"
               class="cursor-pointer rounded-lg px-3 py-1.5 text-sm font-medium transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-butter-400"
               :class="
@@ -222,26 +268,56 @@ const field =
             {{
               style === 'basic'
                 ? 'One card: see the front, recall the back.'
-                : 'Two cards: front → back, and back → front.'
+                : style === 'basic_reversed'
+                  ? 'Two cards: front → back, and back → front.'
+                  : 'Hide words in a sentence: one card per cloze number.'
             }}
           </p>
         </fieldset>
 
-        <label for="note-front" class="mt-5 block text-sm font-medium">Front</label>
+        <div class="mt-5 flex items-end justify-between gap-3">
+          <label for="note-front" class="block text-sm font-medium">
+            {{ isCloze ? 'Text' : 'Front' }}
+          </label>
+          <button
+            v-if="isCloze"
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-butter-300 bg-white px-2.5 py-1 text-sm font-medium text-stone-700 transition hover:bg-butter-50 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200 dark:hover:bg-stone-800"
+            title="Hide the selected text (Ctrl+Shift+C)"
+            aria-keyshortcuts="Control+Shift+C Meta+Shift+C"
+            @mousedown.prevent
+            @click="addCloze()"
+          >
+            <span class="font-mono text-xs text-butter-700 dark:text-butter-300">[…]</span>
+            Cloze
+          </button>
+        </div>
         <textarea
           id="note-front"
           ref="frontField"
           v-model="front"
           rows="3"
           maxlength="5000"
-          placeholder="hablar"
+          :placeholder="isCloze ? 'The capital of France is {{c1::Paris}}.' : 'hablar'"
           :class="[field, 'mt-1.5 resize-y']"
+          :aria-describedby="isCloze ? 'cloze-hint' : undefined"
         />
+        <p v-if="isCloze" id="cloze-hint" class="mt-1.5 text-xs text-stone-500 dark:text-stone-400">
+          Select words and press Cloze (Ctrl+Shift+C) to hide them, or type
+          <code class="rounded bg-stone-100 px-1 dark:bg-stone-800" v-text="'{{c1::word}}'" />. Add
+          a hint with
+          <code
+            class="rounded bg-stone-100 px-1 dark:bg-stone-800"
+            v-text="'{{c1::word::hint}}'"
+          />. Each number is a card; reuse a number to hide several words on one card.
+        </p>
 
         <label for="note-back" class="mt-4 block text-sm font-medium">
-          Back
-          <span v-if="style === 'basic'" class="font-normal text-stone-400 dark:text-stone-500"
-            >(optional)</span
+          {{ isCloze ? 'Back Extra' : 'Back' }}
+          <span
+            v-if="style !== 'basic_reversed'"
+            class="font-normal text-stone-400 dark:text-stone-500"
+            >(optional{{ isCloze ? ', shown with the answer' : '' }})</span
           >
         </label>
         <textarea
@@ -249,7 +325,7 @@ const field =
           v-model="back"
           rows="3"
           maxlength="5000"
-          placeholder="to speak"
+          :placeholder="isCloze ? 'Paris has been the capital since 987.' : 'to speak'"
           :class="[field, 'mt-1.5 resize-y']"
           :aria-describedby="missingBack && front.trim() ? 'back-hint' : undefined"
         />
@@ -280,10 +356,10 @@ const field =
         </p>
 
         <p
-          v-if="losesReverseHistory"
+          v-if="historyWarning"
           class="mt-4 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:bg-amber-400/10 dark:text-amber-200"
         >
-          Switching to Basic deletes the reverse card and its review history.
+          {{ historyWarning }}
         </p>
 
         <p v-if="saveError" class="mt-4 text-sm text-rose-600 dark:text-rose-400" role="alert">
@@ -361,10 +437,27 @@ const field =
         <h2 class="text-sm font-medium text-stone-500 dark:text-stone-400">Preview</h2>
         <div class="mt-2 space-y-4">
           <div v-for="p in previews" :key="p.template">
-            <p v-if="previews.length > 1" class="mb-1.5 text-xs text-stone-500 dark:text-stone-400">
-              Card {{ p.template + 1 }} · {{ p.template === 0 ? 'Front → Back' : 'Back → Front' }}
+            <p
+              v-if="previews.length > 1 || isCloze"
+              class="mb-1.5 text-xs text-stone-500 dark:text-stone-400"
+            >
+              <template v-if="isCloze">
+                {{ cardLabel(style, p.template) }}
+                <template v-if="p.answerText"> · answer: {{ p.answerText }}</template>
+              </template>
+              <template v-else>
+                Card {{ p.template + 1 }} ·
+                {{ p.template === 0 ? 'Front → Back' : 'Back → Front' }}
+              </template>
             </p>
-            <CardFace :question="p.question" :answer="p.answer" revealed size="sm" />
+            <CardFace
+              :question="p.question"
+              :answer="p.answer"
+              :cloze="p.cloze"
+              :extra="p.extra"
+              :revealed="!p.cloze"
+              size="sm"
+            />
           </div>
         </div>
       </aside>

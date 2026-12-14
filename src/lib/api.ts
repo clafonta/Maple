@@ -248,7 +248,7 @@ export function updateDeck(
   )
 }
 
-export type CardStyle = 'basic' | 'basic_reversed'
+export type CardStyle = 'basic' | 'basic_reversed' | 'cloze'
 export type CardStatus = 'new' | 'learning' | 'relearning' | 'review'
 
 export interface NoteFields {
@@ -456,6 +456,9 @@ export function reviewCard(
 
 const MESSAGES: Record<string, string> = {
   front_required: 'Write something on the front.',
+  cloze_required: 'Add at least one cloze deletion, like {{c1::Paris}}.',
+  invalid_cloze: 'Cloze numbers go from c1 to c100.',
+  empty_cloze: 'Each cloze deletion needs some text, like {{c1::Paris}}.',
   invalid_guid: 'The GUID column has a value Anki would not write.',
   back_required: 'A reversed card needs a back too, since it asks with the back.',
   invalid_front: 'Keep the front to 5,000 characters.',

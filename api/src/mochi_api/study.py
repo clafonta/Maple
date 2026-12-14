@@ -22,7 +22,7 @@ from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
 from fsrs import Card, Rating, Scheduler, State
 
-from mochi_api import decks, notes
+from mochi_api import cloze, decks, notes
 from mochi_api.errors import ApiError
 
 CHOICES = 4  # multiple-choice options per card
@@ -72,7 +72,10 @@ def intervals(card: Card, now: datetime) -> dict[str, str]:
 
 
 def answer_side(note: dict[str, Any], template: int) -> str:
-    """What a card asks the user to recall: the back, or the front on a reverse card."""
+    """What a card asks the user to recall: the back, the front on a reverse card, or the
+    hidden text on a cloze card."""
+    if note.get("style") == "cloze":
+        return cloze.answer(note["front"], template + 1)
     return note["front"] if template == 1 else note.get("back", "")
 
 
@@ -102,9 +105,17 @@ def choices(
     for other in others:
         if other["noteId"] == note["noteId"]:
             continue
-        text = answer_side(other, template)
-        if text.strip() and _key(text) != _key(correct):
-            pool.setdefault(_key(text), text)
+        # Options come from cards of the same kind: deletions for cloze, backs or fronts
+        # otherwise.
+        if note.get("style") == "cloze":
+            texts = cloze.all_answers(other["front"]) if other.get("style") == "cloze" else []
+        elif other.get("style") == "cloze":
+            texts = []
+        else:
+            texts = [answer_side(other, template)]
+        for text in texts:
+            if text.strip() and _key(text) != _key(correct):
+                pool.setdefault(_key(text), text)
     if len(pool) < CHOICES - 1:
         return None
     picked = rng.sample(sorted(pool.values()), CHOICES - 1) + [correct]

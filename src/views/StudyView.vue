@@ -67,13 +67,13 @@ const continueButton = ref<HTMLButtonElement>()
 const deckLink = computed(() => ({ name: 'deck', params: { id: props.id, deckId: props.deckId } }))
 const card = computed(() => state.value?.card ?? null)
 const faces = computed(() =>
-  card.value ? cardFaces(card.value.fields, card.value.template) : null,
+  card.value ? cardFaces(card.value.fields, card.value.template, card.value.style) : null,
 )
 const choices = computed(() => card.value?.choices ?? null)
 
 /** The mode this card is studied in: Flip when there's no answer to check, Type when Choose has no options. */
 const cardMode = computed<Mode>(() => {
-  if (!faces.value?.answer.trim()) return 'flip'
+  if (!faces.value?.answerText.trim()) return 'flip'
   if (mode.value === 'choose' && !choices.value) return 'type'
   return mode.value
 })
@@ -135,7 +135,7 @@ async function afterAnswer(r: Rating) {
 function submitTyped() {
   if (!faces.value || answered.value) return
   const elapsed = Date.now() - shownAt
-  const { verdict, target } = checkAnswer(typed.value, faces.value.answer)
+  const { verdict, target } = checkAnswer(typed.value, faces.value.answerText)
   const t = normalize(typed.value)
   typedResult.value = { verdict, diff: t && verdict !== 'correct' ? diffAnswer(t, target) : [] }
   void afterAnswer(typedRating(verdict, elapsed))
@@ -153,13 +153,17 @@ const DIFF_CLASS: Record<DiffPart['kind'], string> = {
 
 const pickedCorrect = computed(
   () =>
-    picked.value !== null && !!faces.value && choices.value?.[picked.value] === faces.value.answer,
+    picked.value !== null &&
+    !!faces.value &&
+    choices.value?.[picked.value] === faces.value.answerText,
 )
 
 function pick(index: number) {
   if (!choices.value || answered.value || !faces.value) return
   picked.value = index
-  void afterAnswer(choiceRating(choices.value[index] === faces.value.answer, Date.now() - shownAt))
+  void afterAnswer(
+    choiceRating(choices.value[index] === faces.value.answerText, Date.now() - shownAt),
+  )
 }
 
 function choiceClass(index: number): string {
@@ -167,7 +171,7 @@ function choiceClass(index: number): string {
     'border-stone-200 bg-white text-stone-800 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100'
   if (picked.value === null)
     return `${base} hover:border-butter-400 hover:bg-butter-50 dark:hover:border-butter-300/60 dark:hover:bg-stone-800`
-  if (choices.value?.[index] === faces.value?.answer)
+  if (choices.value?.[index] === faces.value?.answerText)
     return 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-100'
   if (index === picked.value)
     return 'border-rose-300 bg-rose-50 text-rose-900 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-100'
@@ -429,6 +433,8 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
         <CardFace
           :question="faces.question"
           :answer="faces.answer"
+          :cloze="faces.cloze"
+          :extra="faces.extra"
           :revealed="(revealed && cardMode !== 'choose') || choosingRating"
         />
       </div>
@@ -520,7 +526,10 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
               class="flex size-6 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-xs font-semibold text-stone-500 dark:bg-stone-800 dark:text-stone-400"
               aria-hidden="true"
             >
-              <Check v-if="answered && choice === faces.answer" class="size-4 text-emerald-600" />
+              <Check
+                v-if="answered && choice === faces.answerText"
+                class="size-4 text-emerald-600"
+              />
               <X v-else-if="picked === i" class="size-4 text-rose-600" />
               <template v-else>{{ i + 1 }}</template>
             </span>

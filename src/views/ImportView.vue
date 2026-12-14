@@ -14,7 +14,7 @@ import {
   type DuplicateMode,
 } from '@/lib/api'
 import { authed } from '@/lib/auth'
-import { STYLE_LABELS } from '@/lib/cards'
+import { clozeNumbers, noteTemplates, STYLE_LABELS } from '@/lib/cards'
 import {
   DELIMITERS,
   ENCODINGS,
@@ -105,7 +105,12 @@ function readFile() {
   const sep = h.headers.separator
   delimiter.value = sep && sep.length === 1 ? sep : detectDelimiter(h.body)
   html.value = h.headers.html ?? false
-  style.value = /revers/i.test(h.headers.notetype ?? '') ? 'basic_reversed' : 'basic'
+  const notetype = h.headers.notetype ?? ''
+  style.value = /cloze/i.test(notetype)
+    ? 'cloze'
+    : /revers/i.test(notetype)
+      ? 'basic_reversed'
+      : 'basic'
   const first = parseCsv(h.body, delimiter.value, 1, 1).rows[0]
   firstRowIsHeader.value = !h.headers.columns && !!first && looksLikeHeader(first.cells)
   resetRoles()
@@ -155,12 +160,17 @@ const tooMany = computed(() => notes.value.length > MAX_ROWS)
 /** Problems the API would refuse anyway, shown before importing. */
 function rowProblem(n: MappedNote): string | null {
   if (!n.front) return 'Front is empty.'
+  if (style.value === 'cloze' && !clozeNumbers(n.front).length)
+    return 'No cloze deletion like {{c1::text}} in the Text column.'
   if (style.value === 'basic_reversed' && !n.back)
     return 'Back is empty (a reversed card needs one).'
   if (n.front.length > 5000 || n.back.length > 5000) return 'A field is over 5,000 characters.'
   return null
 }
 const ready = computed(() => notes.value.filter((n) => !rowProblem(n)))
+const cardTotal = computed(() =>
+  ready.value.reduce((sum, n) => sum + noteTemplates(style.value, n.front).length, 0),
+)
 const rowProblems = computed(() => [
   ...parsed.value.problems,
   ...notes.value.flatMap((n) => {
@@ -184,13 +194,13 @@ function cellText(cell: string | undefined): string {
   return html.value ? htmlToText(cell ?? '') : (cell ?? '')
 }
 
-const ROLE_LABELS: Record<ColumnRole, string> = {
-  front: 'Front',
-  back: 'Back',
+const ROLE_LABELS = computed<Record<ColumnRole, string>>(() => ({
+  front: style.value === 'cloze' ? 'Text' : 'Front',
+  back: style.value === 'cloze' ? 'Back Extra' : 'Back',
   tags: 'Tags',
   guid: 'GUID',
   ignore: 'Ignore',
-}
+}))
 
 // ------------------------------------------------------------------ import
 
@@ -370,7 +380,7 @@ const segment = (on: boolean) =>
                 class="mt-1.5 inline-flex rounded-xl border border-stone-200 bg-white p-1 dark:border-stone-700 dark:bg-stone-900"
               >
                 <label
-                  v-for="s in ['basic', 'basic_reversed'] as const"
+                  v-for="s in ['basic', 'basic_reversed', 'cloze'] as const"
                   :key="s"
                   class="cursor-pointer rounded-lg px-2.5 py-1 text-sm font-medium transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-butter-400"
                   :class="segment(style === s)"
@@ -487,7 +497,7 @@ const segment = (on: boolean) =>
             class="mt-3 text-sm text-rose-600 dark:text-rose-400"
             role="alert"
           >
-            Choose the column for the Front.
+            Choose the column for the {{ ROLE_LABELS.front }}.
           </p>
           <p v-if="tooMany" class="mt-3 text-sm text-rose-600 dark:text-rose-400" role="alert">
             This file has {{ notes.length.toLocaleString() }} rows. Import up to
@@ -521,9 +531,11 @@ const segment = (on: boolean) =>
             </button>
             <span class="text-sm text-stone-500 dark:text-stone-400">
               {{
-                style === 'basic_reversed'
-                  ? `${(ready.length * 2).toLocaleString()} cards, front and reverse`
-                  : 'One card each'
+                style === 'cloze'
+                  ? `${cardTotal.toLocaleString()} cards, one per cloze number`
+                  : style === 'basic_reversed'
+                    ? `${(ready.length * 2).toLocaleString()} cards, front and reverse`
+                    : 'One card each'
               }}
             </span>
           </div>

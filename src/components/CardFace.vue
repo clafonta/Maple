@@ -1,15 +1,27 @@
 <script setup lang="ts">
-// One side of a card, as studied: the question, and with `revealed` the answer under it.
-// Plain text only (Vue escapes it), with the line breaks the user typed.
+// One card as studied: the question, and with `revealed` the answer. Front/back cards show
+// the answer under the question; cloze cards replace the text with the revealed version
+// and show Back Extra under it. Plain text only (Vue escapes it), with line breaks kept.
+import type { TextPart } from '@/lib/cards'
+
 withDefaults(
   defineProps<{
-    question: string
-    answer: string
+    question: TextPart[]
+    answer: TextPart[]
+    cloze?: boolean
+    extra?: string
     revealed?: boolean
     size?: 'sm' | 'lg'
   }>(),
-  { revealed: false, size: 'lg' },
+  { cloze: false, extra: '', revealed: false, size: 'lg' },
 )
+
+const MARK: Record<NonNullable<TextPart['mark']>, string> = {
+  blank:
+    'rounded-md bg-butter-100 px-1.5 font-semibold text-butter-800 dark:bg-butter-400/15 dark:text-butter-200',
+  reveal:
+    'rounded-md bg-sky-50 px-1.5 font-semibold text-sky-700 dark:bg-sky-400/15 dark:text-sky-200',
+}
 </script>
 
 <template>
@@ -19,12 +31,19 @@ withDefaults(
   >
     <p
       class="break-words whitespace-pre-wrap text-stone-900 dark:text-stone-100"
-      :class="size === 'lg' ? 'text-2xl sm:text-3xl' : 'text-lg'"
+      :class="size === 'lg' ? 'text-2xl leading-relaxed sm:text-3xl' : 'text-lg'"
     >
-      <template v-if="question">{{ question }}</template>
+      <template v-if="(cloze && revealed ? answer : question).length">
+        <span
+          v-for="(part, i) in cloze && revealed ? answer : question"
+          :key="i"
+          :class="part.mark ? MARK[part.mark] : ''"
+          >{{ part.text }}</span
+        >
+      </template>
       <span v-else class="text-stone-300 dark:text-stone-600">(empty)</span>
     </p>
-    <template v-if="revealed">
+    <template v-if="revealed && (!cloze || extra)">
       <hr
         class="mx-auto border-butter-200 dark:border-stone-700"
         :class="size === 'lg' ? 'my-6 w-2/3' : 'my-3 w-1/2'"
@@ -33,7 +52,10 @@ withDefaults(
         class="break-words whitespace-pre-wrap text-stone-700 dark:text-stone-300"
         :class="size === 'lg' ? 'text-xl sm:text-2xl' : 'text-base'"
       >
-        <template v-if="answer">{{ answer }}</template>
+        <template v-if="cloze">{{ extra }}</template>
+        <template v-else-if="answer.length">
+          <span v-for="(part, i) in answer" :key="i">{{ part.text }}</span>
+        </template>
         <span v-else class="text-stone-300 dark:text-stone-600">(empty)</span>
       </p>
     </template>

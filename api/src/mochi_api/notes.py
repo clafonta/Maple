@@ -3,6 +3,8 @@
 A note holds the fields (Front, Back), tags and a card style; the style decides its cards:
   basic           -> card 0: Front, then Back
   basic_reversed  -> card 0 as above, plus card 1: Back, then Front
+  cloze           -> Front is the text with {{c1::...}} deletions and Back is "Back Extra";
+                     one card per cloze number N, with template N - 1
 
 Tables (keyed by owner, so every read is scoped to the signed-in user):
   notes    (ownerId, noteKey "<ws>#<deck>#<note>")
@@ -27,11 +29,11 @@ from typing import Any
 from boto3.dynamodb.conditions import Key
 from fsrs import Card, State
 
-from mochi_api import decks
+from mochi_api import cloze, decks
 from mochi_api.accounts import now_iso
 from mochi_api.errors import ApiError
 
-STYLES = {"basic": 1, "basic_reversed": 2}  # style -> number of cards
+STYLES = ("basic", "basic_reversed", "cloze")
 MAX_FIELD = 5000
 MAX_TAGS = 30
 MAX_TAG = 60
@@ -118,8 +120,23 @@ def clean_note(body: dict[str, Any], current: dict[str, Any] | None = None) -> d
     back = clean_field(
         fields.get("back", cur.get("back")), "back", required=style == "basic_reversed"
     )
+    if style == "cloze":
+        nums = cloze.numbers(front)
+        if not nums:
+            raise ApiError("cloze_required", 400)
+        if nums[0] < 1 or nums[-1] > cloze.MAX_CLOZE:
+            raise ApiError("invalid_cloze", 400)
+        if not all(cloze.answer(front, n) for n in nums):
+            raise ApiError("empty_cloze", 400)
     tags = clean_tags(body["tags"]) if "tags" in body else cur.get("tags", [])
     return {"style": style, "front": front, "back": back, "tags": tags}
+
+
+def templates(content: dict[str, Any]) -> list[int]:
+    """The cards a note makes, by template number."""
+    if content["style"] == "cloze":
+        return [n - 1 for n in cloze.numbers(content["front"])]
+    return [0, 1] if content["style"] == "basic_reversed" else [0]
 
 
 def valid_note_id(note_id: str) -> str:
@@ -129,8 +146,8 @@ def valid_note_id(note_id: str) -> str:
 
 
 def parse_card_id(card_id: str) -> tuple[str, int]:
-    """Card IDs are "<noteId>-<template>"."""
-    m = re.match(r"^([0-9a-f]{32})-([01])$", card_id)
+    """Card IDs are "<noteId>-<template>" (template 0-99)."""
+    m = re.match(r"^([0-9a-f]{32})-(\d{1,2})$", card_id)
     if not m:
         raise ApiError("card_not_found", 404)
     return m.group(1), int(m.group(2))
@@ -210,7 +227,8 @@ def new_card_item(
         # Sparse index for new cards, in the order they were added.
         "newKey": deck_partition(owner_id, workspace_id, deck_id),
         # Front cards before reverse cards, so a note's two cards aren't studied back to back.
-        "newOrder": f"{template}#{order_stamp()}#{note_id}",
+        # (zero-padded so cloze card 10 sorts after card 2)
+        "newOrder": f"{template:03d}#{order_stamp()}#{note_id}",
         "createdAt": now,
     }
 
@@ -288,8 +306,7 @@ def create_note(
         "updatedAt": now,
     }
     card_items = [
-        new_card_item(owner_id, workspace_id, deck_id, note_id, t, now)
-        for t in range(STYLES[content["style"]])
+        new_card_item(owner_id, workspace_id, deck_id, note_id, t, now) for t in templates(content)
     ]
     notes_table().put_item(Item=item)
     with cards_table().batch_writer() as batch:
@@ -329,14 +346,18 @@ def update_note(
         ReturnValues="ALL_NEW",
     )
     card_items = _note_cards(owner_id, workspace_id, deck_id, note_id)
-    wanted = STYLES[content["style"]]
-    have = {int(c["template"]) for c in card_items}
+    wanted = set(templates(content))
+    if (current["style"] == "cloze") != (content["style"] == "cloze"):
+        # Cloze cards and front/back cards ask different things: start these cards over.
+        have: set[int] = set()
+        removed = card_items
+    else:
+        have = {int(c["template"]) for c in card_items}
+        removed = [c for c in card_items if int(c["template"]) not in wanted]
     added = [
         new_card_item(owner_id, workspace_id, deck_id, note_id, t, now)
-        for t in range(wanted)
-        if t not in have
+        for t in sorted(wanted - have)
     ]
-    removed = [c for c in card_items if int(c["template"]) >= wanted]
     with cards_table().batch_writer() as batch:
         for c in added:
             batch.put_item(Item=c)
@@ -481,7 +502,7 @@ def import_notes(
         new_notes.append(item)
         new_cards += [
             new_card_item(owner_id, workspace_id, deck_id, note_id, t, now)
-            for t in range(STYLES[style])
+            for t in templates(content)
         ]
         # Later rows in the same file match the rows added before them.
         if guid:
