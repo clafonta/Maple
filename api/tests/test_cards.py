@@ -309,3 +309,121 @@ def test_reverse_cards_wait_until_front_cards_are_started(deck):
     second = add(base, "ir", "to go", style="basic_reversed")
     state = study.review("user-1", ws, d, f"{first['id']}-0", {"rating": 4}, NOW)
     assert state["card"]["id"] == f"{second['id']}-0"  # not tener's reverse card
+
+
+# ------------------------------------------------------------------ import
+
+
+def imp(base, rows, style="basic", duplicates="update"):
+    return call(
+        "POST", f"{base}/notes/import", {"style": style, "duplicates": duplicates, "notes": rows}
+    )
+
+
+def test_import_adds_notes_and_reports_bad_rows(deck):
+    base, *_ = deck
+    status, body = imp(
+        base,
+        [
+            {"front": "uno", "back": "one", "tags": ["numbers"]},
+            {"front": "", "back": "nothing"},
+            {"front": "dos", "back": "two"},
+            {"front": "tres", "back": "three", "guid": "bad guid with spaces"},
+        ],
+        style="basic_reversed",
+    )
+    assert status == 200
+    assert body == {
+        "added": 2,
+        "updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "errors": [{"index": 1, "error": "front_required"}, {"index": 3, "error": "invalid_guid"}],
+    }
+    assert deck_count(base) == 4
+    notes_ = call("GET", f"{base}/notes")[1]["notes"]
+    assert {n["fields"]["front"] for n in notes_} == {"uno", "dos"}
+    assert all(len(n["cards"]) == 2 for n in notes_)
+
+
+def test_import_duplicates_update_skip_or_add(deck):
+    base, *_ = deck
+    note = add(base, "hablar", "speak", tags=["verbs"])
+    call("POST", f"{base}/cards/{note['id']}-0/review", {"rating": 3})
+
+    # Update (default): matched on the front within the same style; progress kept.
+    _, body = imp(base, [{"front": "hablar", "back": "to speak"}])
+    assert (body["updated"], body["added"]) == (1, 0)
+    after = call("GET", f"{base}/notes/{note['id']}")[1]["note"]
+    assert after["fields"]["back"] == "to speak"
+    assert after["tags"] == ["verbs"]  # no tags in the row: kept
+    assert after["cards"][0]["status"] == "learning"
+
+    assert imp(base, [{"front": "hablar", "back": "to speak"}])[1]["unchanged"] == 1
+    assert imp(base, [{"front": "hablar", "back": "x"}], duplicates="skip")[1]["skipped"] == 1
+    assert imp(base, [{"front": "hablar", "back": "x"}], duplicates="add")[1]["added"] == 1
+    # Another style isn't a duplicate.
+    assert imp(base, [{"front": "hablar", "back": "x"}], style="basic_reversed")[1]["added"] == 1
+
+
+def test_import_matches_guids_and_rows_within_the_file(deck):
+    base, *_ = deck
+    rows = [
+        {"front": "a", "back": "1", "guid": "Abc#1"},
+        {"front": "a2", "back": "2", "guid": "Abc#1"},
+    ]
+    body = imp(base, rows)[1]
+    assert (body["added"], body["updated"]) == (1, 1)
+    # Re-import with a changed front still matches on the GUID.
+    body = imp(base, [{"front": "a3", "back": "2", "guid": "Abc#1", "tags": []}])[1]
+    assert body["updated"] == 1
+    notes_ = call("GET", f"{base}/notes")[1]["notes"]
+    assert [n["fields"]["front"] for n in notes_] == ["a3"]
+
+
+def test_import_validation(deck):
+    base, *_ = deck
+    assert imp(base, [])[0] == 400
+    assert imp(base, [{"front": "a"}] * 101)[0] == 400
+    assert imp(base, [{"front": "a"}], style="cloze") == (400, {"error": "invalid_style"})
+    assert imp(base, [{"front": "a"}], duplicates="merge")[0] == 400
+    status, _ = call(
+        "POST", f"{base}/notes/import", {"style": "basic", "notes": [{"front": "a"}]}, sub="user-2"
+    )
+    assert status == 404
+
+
+# ------------------------------------------------------------------ multiple choice
+
+
+def test_choices_need_enough_different_answers(deck):
+    base, ws, d = deck
+    add(base, "uno", "one")
+    add(base, "dos", "two")
+    add(base, "tres", "  ONE ")  # same answer as "uno", ignoring case and spaces
+    assert study.study_state("user-1", ws, d, None, NOW)["card"]["choices"] is None
+    add(base, "cuatro", "four")
+    add(base, "cinco", "five")
+    card = study.study_state("user-1", ws, d, None, NOW)["card"]
+    assert card["fields"]["front"] == "uno"
+    assert len(card["choices"]) == 4 and "one" in card["choices"]
+    assert "  ONE " not in card["choices"] and len(set(card["choices"])) == 4
+
+
+def test_reverse_cards_choose_between_fronts(deck):
+    base, ws, d = deck
+    target = add(base, "uno", "one", style="basic_reversed")
+    for f, b in [("dos", "two"), ("tres", "three"), ("cuatro", "four")]:
+        add(base, f, b)
+    note = notes._note_item("user-1", ws, d, target["id"])
+    opts = study.choices("user-1", ws, d, note, 1)
+    assert sorted(opts) == ["cuatro", "dos", "tres", "uno"]
+
+
+def test_no_choices_without_an_answer(deck):
+    base, ws, d = deck
+    target = add(base, "a", "")
+    for f, b in [("b", "2"), ("c", "3"), ("e", "4")]:
+        add(base, f, b)
+    note = notes._note_item("user-1", ws, d, target["id"])
+    assert study.choices("user-1", ws, d, note, 0) is None

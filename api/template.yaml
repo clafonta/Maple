@@ -27,7 +27,7 @@ Globals:
     Runtime: python3.13
     Architectures: [arm64]
     MemorySize: 256
-    Timeout: 10
+    Timeout: 20
     Environment:
       Variables:
         MOCHI_ENV: !Ref Environment
@@ -177,6 +177,14 @@ Resources:
           Properties:
             ApiId: !Ref HttpApi
             Path: /workspaces/{workspaceId}/decks/{deckId}/notes
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwt
+        ImportNotes:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /workspaces/{workspaceId}/decks/{deckId}/notes/import
             Method: POST
             Auth:
               Authorizer: CognitoJwt

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cardCount, cardFaces, intervalLabel, parseTags } from '../cards'
+import { cardCount, cardFaces, choiceRating, intervalLabel, parseTags } from '../cards'
 
 const fields = { front: 'hablar', back: 'to speak' }
 
@@ -34,4 +34,10 @@ describe('intervalLabel', () => {
   ])('%s minutes -> %s', (minutes, label) => {
     expect(intervalLabel(t0, at(minutes))).toBe(label)
   })
+})
+
+it('choiceRating: wrong is Again, right is Good, quick and right is Easy', () => {
+  expect(choiceRating(false, 1000)).toBe(1)
+  expect(choiceRating(true, 12_000)).toBe(3)
+  expect(choiceRating(true, 3000)).toBe(4)
 })

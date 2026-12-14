@@ -1,9 +1,10 @@
 <script setup lang="ts">
-// Study a deck: show the question, reveal the answer, rate it. The server picks the next
-// card and runs FSRS; each rating returns the next state, so there's one request per card.
+// Study a deck. With multiple choice (decks with enough different answers), the user picks
+// an answer and Mochi rates it; otherwise they reveal the answer and rate themselves.
+// The server picks the next card and runs FSRS; each rating returns the next state.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { ArrowLeft, LoaderCircle, PartyPopper } from '@lucide/vue'
+import { ArrowLeft, Check, LoaderCircle, PartyPopper, X } from '@lucide/vue'
 import CardFace from '@/components/CardFace.vue'
 import {
   ApiError,
@@ -16,7 +17,7 @@ import {
   type StudyState,
 } from '@/lib/api'
 import { authed } from '@/lib/auth'
-import { cardFaces, intervalLabel } from '@/lib/cards'
+import { cardFaces, choiceRating, intervalLabel } from '@/lib/cards'
 
 const props = defineProps<{ id: string; deckId: string }>()
 
@@ -29,6 +30,9 @@ const error = ref('')
 const revealed = ref(false)
 const rating = ref<Rating | null>(null)
 const reviewedCount = ref(0)
+const picked = ref<number | null>(null) // multiple choice: the option chosen
+const pickedRating = ref<Rating>(3)
+const choosingRating = ref(false) // multiple choice: user overrides the automatic rating
 let shownAt = Date.now()
 
 const deckLink = computed(() => ({ name: 'deck', params: { id: props.id, deckId: props.deckId } }))
@@ -36,6 +40,8 @@ const deckLink = computed(() => ({ name: 'deck', params: { id: props.id, deckId:
 function show(next: StudyState) {
   state.value = next
   revealed.value = false
+  picked.value = null
+  choosingRating.value = false
   shownAt = Date.now()
 }
 
@@ -62,6 +68,37 @@ const card = computed(() => state.value?.card ?? null)
 const faces = computed(() =>
   card.value ? cardFaces(card.value.fields, card.value.template) : null,
 )
+
+const choices = computed(() => card.value?.choices ?? null)
+const pickedCorrect = computed(
+  () =>
+    picked.value !== null && !!faces.value && choices.value?.[picked.value] === faces.value.answer,
+)
+
+function pick(index: number) {
+  if (!choices.value || picked.value !== null || !faces.value) return
+  picked.value = index
+  revealed.value = true
+  pickedRating.value = choiceRating(
+    choices.value[index] === faces.value.answer,
+    Date.now() - shownAt,
+  )
+}
+
+function choiceClass(index: number): string {
+  const base =
+    'border-stone-200 bg-white text-stone-800 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100'
+  if (picked.value === null)
+    return `${base} hover:border-butter-400 hover:bg-butter-50 dark:hover:border-butter-300/60 dark:hover:bg-stone-800`
+  const isAnswer = choices.value?.[index] === faces.value?.answer
+  if (isAnswer)
+    return 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-100'
+  if (index === picked.value)
+    return 'border-rose-300 bg-rose-50 text-rose-900 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-100'
+  return `${base} opacity-50`
+}
+
+const RATING_NAMES: Record<Rating, string> = { 1: 'Again', 2: 'Hard', 3: 'Good', 4: 'Easy' }
 
 async function rate(r: Rating) {
   const c = card.value
@@ -117,11 +154,27 @@ const BUTTONS: { rating: Rating; label: string; key: string; cls: string }[] = [
   },
 ]
 
-// Space or Enter reveals and then rates Good; 1-4 rate, as in Anki.
+// Multiple choice: 1-4 pick an option, then Space or Enter continues.
+// Show answer: Space or Enter reveals and then rates Good; 1-4 rate, as in Anki.
 function onKey(e: KeyboardEvent) {
   if (e.metaKey || e.ctrlKey || e.altKey || !card.value) return
   const target = e.target instanceof Element ? e.target : null
   if (target?.closest('input, textarea, select')) return
+  if (choices.value && !choosingRating.value) {
+    const n = Number(e.key)
+    if (picked.value === null && Number.isInteger(n) && n >= 1 && n <= choices.value.length) {
+      e.preventDefault()
+      pick(n - 1)
+    } else if (
+      picked.value !== null &&
+      (e.key === ' ' || e.key === 'Enter') &&
+      !target?.closest('button')
+    ) {
+      e.preventDefault()
+      void rate(pickedRating.value)
+    }
+    return
+  }
   if (!revealed.value && (e.key === ' ' || e.key === 'Enter')) {
     e.preventDefault()
     revealed.value = true
@@ -183,7 +236,11 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
     <template v-else-if="card && faces">
       <h1 class="sr-only">Studying {{ deck?.name }}</h1>
       <div class="mt-6" aria-live="polite">
-        <CardFace :question="faces.question" :answer="faces.answer" :revealed="revealed" />
+        <CardFace
+          :question="faces.question"
+          :answer="faces.answer"
+          :revealed="revealed && (!choices || choosingRating)"
+        />
       </div>
 
       <p
@@ -194,7 +251,81 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
         {{ error }}
       </p>
 
-      <div class="mt-6">
+      <!-- Multiple choice -->
+      <div v-if="choices && !choosingRating" class="mt-6">
+        <ol class="grid gap-2.5 sm:grid-cols-2" aria-label="Choose the answer">
+          <li v-for="(choice, i) in choices" :key="i">
+            <button
+              type="button"
+              :disabled="picked !== null"
+              class="flex h-full w-full items-start gap-3 rounded-2xl border px-4 py-3.5 text-left transition disabled:cursor-default"
+              :class="choiceClass(i)"
+              :aria-keyshortcuts="String(i + 1)"
+              @click="pick(i)"
+            >
+              <span
+                class="flex size-6 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-xs font-semibold text-stone-500 dark:bg-stone-800 dark:text-stone-400"
+                aria-hidden="true"
+              >
+                <Check
+                  v-if="picked !== null && choice === faces.answer"
+                  class="size-4 text-emerald-600"
+                />
+                <X v-else-if="picked === i" class="size-4 text-rose-600" />
+                <template v-else>{{ i + 1 }}</template>
+              </span>
+              <span class="min-w-0 break-words whitespace-pre-line">{{ choice }}</span>
+            </button>
+          </li>
+        </ol>
+
+        <div v-if="picked !== null" class="mt-5">
+          <p
+            class="text-center font-medium"
+            :class="
+              pickedCorrect
+                ? 'text-emerald-700 dark:text-emerald-400'
+                : 'text-rose-700 dark:text-rose-400'
+            "
+            role="status"
+          >
+            {{
+              pickedCorrect
+                ? pickedRating === 4
+                  ? 'Correct, and quick!'
+                  : 'Correct!'
+                : 'Not quite.'
+            }}
+            <span class="font-normal text-stone-500 dark:text-stone-400">
+              {{ RATING_NAMES[pickedRating] }} · see it again in
+              {{ intervalLabel(state!.now, card.intervals[String(pickedRating)]!) }}
+            </span>
+          </p>
+          <button
+            type="button"
+            :disabled="rating !== null"
+            class="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-butter-400 px-4 py-3.5 text-lg font-semibold text-butter-950 shadow-sm transition hover:bg-butter-300 disabled:opacity-60 dark:bg-butter-300 dark:hover:bg-butter-200"
+            @click="rate(pickedRating)"
+          >
+            <LoaderCircle v-if="rating !== null" class="size-5 animate-spin" aria-label="Saving" />
+            <template v-else>
+              Continue
+              <span class="hidden text-sm font-normal opacity-60 sm:inline">Space</span>
+            </template>
+          </button>
+          <p class="mt-3 text-center">
+            <button
+              type="button"
+              class="text-sm text-stone-500 underline-offset-4 hover:text-stone-800 hover:underline dark:text-stone-400 dark:hover:text-stone-100"
+              @click="choosingRating = true"
+            >
+              {{ pickedCorrect ? 'Guessed it? Rate it yourself' : 'Rate it yourself' }}
+            </button>
+          </p>
+        </div>
+      </div>
+
+      <div v-else class="mt-6">
         <button
           v-if="!revealed"
           type="button"

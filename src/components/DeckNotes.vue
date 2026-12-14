@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { GraduationCap, LoaderCircle, NotebookPen, Plus, Search } from '@lucide/vue'
+import { GraduationCap, LoaderCircle, NotebookPen, Plus, Search, Upload } from '@lucide/vue'
 import {
   errorMessage,
   getStudy,
@@ -103,6 +103,12 @@ watch(() => [props.workspaceId, props.deckId], load, { immediate: true })
           >
         </RouterLink>
         <RouterLink
+          :to="{ name: 'deck-import', params: { id: workspaceId, deckId } }"
+          class="inline-flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-stone-600 transition hover:bg-butter-100 hover:text-stone-900 dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-100"
+        >
+          <Upload class="size-4" aria-hidden="true" /> Import
+        </RouterLink>
+        <RouterLink
           :to="{ name: 'note-new', params: { id: workspaceId, deckId } }"
           class="inline-flex items-center gap-2 rounded-xl bg-butter-400 px-3.5 py-2 text-sm font-semibold text-butter-950 shadow-sm transition hover:bg-butter-300 dark:bg-butter-300 dark:hover:bg-butter-200"
         >
@@ -144,6 +150,12 @@ watch(() => [props.workspaceId, props.deckId], load, { immediate: true })
         class="mt-5 inline-flex items-center gap-2 rounded-xl bg-butter-400 px-4 py-2.5 font-semibold text-butter-950 shadow-sm transition hover:bg-butter-300 dark:bg-butter-300 dark:hover:bg-butter-200"
       >
         <Plus class="size-5" aria-hidden="true" /> Add your first card
+      </RouterLink>
+      <RouterLink
+        :to="{ name: 'deck-import', params: { id: workspaceId, deckId } }"
+        class="mt-3 text-sm font-medium text-stone-600 underline-offset-4 hover:underline dark:text-stone-400"
+      >
+        or import a CSV file
       </RouterLink>
     </div>
 

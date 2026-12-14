@@ -13,6 +13,7 @@ retention) and is the only place a card's schedule changes.
 from __future__ import annotations
 
 import json
+import random
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -25,6 +26,7 @@ from mochi_api import decks, notes
 from mochi_api.errors import ApiError
 
 NEW_PER_DAY = 20
+CHOICES = 4  # multiple-choice options per card
 LEARN_AHEAD = timedelta(minutes=20)
 SCHEDULER = Scheduler()
 
@@ -68,6 +70,47 @@ def intervals(card: Card, now: datetime) -> dict[str, str]:
         )
         out[str(rating.value)] = utc_iso(nxt.due)
     return out
+
+
+def answer_side(note: dict[str, Any], template: int) -> str:
+    """What a card asks the user to recall: the back, or the front on a reverse card."""
+    return note["front"] if template == 1 else note.get("back", "")
+
+
+def _key(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
+def choices(
+    owner_id: str,
+    workspace_id: str,
+    deck_id: str,
+    note: dict[str, Any],
+    template: int,
+    rng: random.Random | None = None,
+) -> list[str] | None:
+    """Multiple-choice options: the card's answer plus CHOICES - 1 answers from other notes
+    in the deck, shuffled. None when the deck doesn't have enough different answers, so
+    the card is studied with "Show answer" instead."""
+    rng = rng or random.SystemRandom()
+    correct = answer_side(note, template)
+    if not correct.strip():
+        return None
+    others = notes._query_prefix(
+        notes.notes_table(), owner_id, "noteKey", notes.prefix(workspace_id, deck_id)
+    )
+    pool: dict[str, str] = {}
+    for other in others:
+        if other["noteId"] == note["noteId"]:
+            continue
+        text = answer_side(other, template)
+        if text.strip() and _key(text) != _key(correct):
+            pool.setdefault(_key(text), text)
+    if len(pool) < CHOICES - 1:
+        return None
+    picked = rng.sample(sorted(pool.values()), CHOICES - 1) + [correct]
+    rng.shuffle(picked)
+    return picked
 
 
 def study_state(
@@ -118,6 +161,7 @@ def study_state(
             "fields": {"front": note["front"], "back": note.get("back", "")},
             "tags": list(note.get("tags", [])),
             "intervals": intervals(card, now),
+            "choices": choices(owner_id, workspace_id, deck_id, note, int(item["template"])),
         }
 
     # Nothing to study: when the next learning or review card comes due.

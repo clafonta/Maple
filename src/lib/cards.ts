@@ -52,3 +52,12 @@ export function intervalLabel(fromIso: string, toIso: string): string {
   const years = days / 365
   return `${years < 10 ? Math.round(years * 10) / 10 : Math.round(years)}y`
 }
+
+/** Answers within this long count as Easy in multiple choice. */
+export const QUICK_ANSWER_MS = 5000
+
+/** FSRS rating for a multiple-choice answer: wrong is Again, right is Good, quick is Easy. */
+export function choiceRating(correct: boolean, elapsedMs: number): 1 | 3 | 4 {
+  if (!correct) return 1
+  return elapsedMs <= QUICK_ANSWER_MS ? 4 : 3
+}
