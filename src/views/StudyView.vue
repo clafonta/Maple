@@ -1,8 +1,10 @@
 <script setup lang="ts">
-// Study a deck. With multiple choice (decks with enough different answers), the user picks
-// an answer and Mochi rates it; otherwise they reveal the answer and rate themselves.
+// Study a deck, answering each card one of three ways (the choice is remembered):
+//   Type   - type the answer; Mochi checks it and rates it
+//   Choose - pick from four answers (decks with enough different answers)
+//   Flip   - reveal the answer and rate yourself, as in Anki
 // The server picks the next card and runs FSRS; each rating returns the next state.
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { ArrowLeft, Check, LoaderCircle, PartyPopper, X } from '@lucide/vue'
 import CardFace from '@/components/CardFace.vue'
@@ -17,9 +19,23 @@ import {
   type StudyState,
 } from '@/lib/api'
 import { authed } from '@/lib/auth'
+import { checkAnswer, diffAnswer, normalize, typedRating, type DiffPart } from '@/lib/answer'
 import { cardFaces, choiceRating, intervalLabel } from '@/lib/cards'
 
 const props = defineProps<{ id: string; deckId: string }>()
+
+type Mode = 'type' | 'choose' | 'flip'
+const MODE_KEY = 'mochi.studyMode'
+const MODES: { value: Mode; label: string; hint: string }[] = [
+  { value: 'type', label: 'Type', hint: 'Type the answer' },
+  { value: 'choose', label: 'Choose', hint: 'Pick from four answers' },
+  { value: 'flip', label: 'Flip', hint: 'Show the answer and rate yourself' },
+]
+
+function storedMode(): Mode {
+  const v = localStorage.getItem(MODE_KEY)
+  return v === 'choose' || v === 'flip' ? v : 'type'
+}
 
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
 const deck = ref<Deck | null>(null)
@@ -27,22 +43,60 @@ const state = ref<StudyState | null>(null)
 const loading = ref(true)
 const notFound = ref(false)
 const error = ref('')
+const mode = ref<Mode>(storedMode())
 const revealed = ref(false)
-const rating = ref<Rating | null>(null)
+const rating = ref<Rating | null>(null) // the rating being saved
 const reviewedCount = ref(0)
-const picked = ref<number | null>(null) // multiple choice: the option chosen
-const pickedRating = ref<Rating>(3)
-const choosingRating = ref(false) // multiple choice: user overrides the automatic rating
+const choosingRating = ref(false) // Type/Choose: the user overrides Mochi's rating
 let shownAt = Date.now()
 
+// Type
+const typed = ref('')
+const typedResult = ref<{ verdict: 'correct' | 'close' | 'wrong'; diff: DiffPart[] } | null>(null)
+const answerField = ref<HTMLInputElement>()
+// Choose
+const picked = ref<number | null>(null)
+// Type and Choose: Mochi's rating for the answer given
+const autoRating = ref<Rating | null>(null)
+const continueButton = ref<HTMLButtonElement>()
+
 const deckLink = computed(() => ({ name: 'deck', params: { id: props.id, deckId: props.deckId } }))
+const card = computed(() => state.value?.card ?? null)
+const faces = computed(() =>
+  card.value ? cardFaces(card.value.fields, card.value.template) : null,
+)
+const choices = computed(() => card.value?.choices ?? null)
+
+/** The mode this card is studied in: Flip when there's no answer to check, Type when Choose has no options. */
+const cardMode = computed<Mode>(() => {
+  if (!faces.value?.answer.trim()) return 'flip'
+  if (mode.value === 'choose' && !choices.value) return 'type'
+  return mode.value
+})
+const answered = computed(() => autoRating.value !== null)
+
+async function focusForCard() {
+  await nextTick()
+  if (cardMode.value === 'type' && !answered.value) answerField.value?.focus()
+}
 
 function show(next: StudyState) {
   state.value = next
   revealed.value = false
-  picked.value = null
   choosingRating.value = false
+  typed.value = ''
+  typedResult.value = null
+  picked.value = null
+  autoRating.value = null
   shownAt = Date.now()
+  void focusForCard()
+}
+
+function setMode(m: Mode) {
+  if (answered.value || revealed.value) return
+  mode.value = m
+  localStorage.setItem(MODE_KEY, m)
+  void focusForCard()
 }
 
 async function load() {
@@ -61,28 +115,47 @@ async function load() {
     else error.value = errorMessage(err)
   } finally {
     loading.value = false
+    void focusForCard()
   }
 }
 
-const card = computed(() => state.value?.card ?? null)
-const faces = computed(() =>
-  card.value ? cardFaces(card.value.fields, card.value.template) : null,
-)
+async function afterAnswer(r: Rating) {
+  autoRating.value = r
+  revealed.value = true
+  await nextTick()
+  continueButton.value?.focus()
+}
 
-const choices = computed(() => card.value?.choices ?? null)
+// ------------------------------------------------------------------ Type
+
+function submitTyped() {
+  if (!faces.value || answered.value) return
+  const elapsed = Date.now() - shownAt
+  const { verdict, target } = checkAnswer(typed.value, faces.value.answer)
+  const t = normalize(typed.value)
+  typedResult.value = { verdict, diff: t && verdict !== 'correct' ? diffAnswer(t, target) : [] }
+  void afterAnswer(typedRating(verdict, elapsed))
+}
+
+const DIFF_CLASS: Record<DiffPart['kind'], string> = {
+  same: '',
+  extra:
+    'rounded px-0.5 bg-rose-100 text-rose-800 line-through dark:bg-rose-950/60 dark:text-rose-200',
+  missing:
+    'rounded px-0.5 bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200',
+}
+
+// ------------------------------------------------------------------ Choose
+
 const pickedCorrect = computed(
   () =>
     picked.value !== null && !!faces.value && choices.value?.[picked.value] === faces.value.answer,
 )
 
 function pick(index: number) {
-  if (!choices.value || picked.value !== null || !faces.value) return
+  if (!choices.value || answered.value || !faces.value) return
   picked.value = index
-  revealed.value = true
-  pickedRating.value = choiceRating(
-    choices.value[index] === faces.value.answer,
-    Date.now() - shownAt,
-  )
+  void afterAnswer(choiceRating(choices.value[index] === faces.value.answer, Date.now() - shownAt))
 }
 
 function choiceClass(index: number): string {
@@ -90,15 +163,38 @@ function choiceClass(index: number): string {
     'border-stone-200 bg-white text-stone-800 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100'
   if (picked.value === null)
     return `${base} hover:border-butter-400 hover:bg-butter-50 dark:hover:border-butter-300/60 dark:hover:bg-stone-800`
-  const isAnswer = choices.value?.[index] === faces.value?.answer
-  if (isAnswer)
+  if (choices.value?.[index] === faces.value?.answer)
     return 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-100'
   if (index === picked.value)
     return 'border-rose-300 bg-rose-50 text-rose-900 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-100'
   return `${base} opacity-50`
 }
 
+// ------------------------------------------------------------------ result and rating
+
 const RATING_NAMES: Record<Rating, string> = { 1: 'Again', 2: 'Hard', 3: 'Good', 4: 'Easy' }
+
+const verdict = computed(() => {
+  if (cardMode.value === 'type' && typedResult.value) {
+    const v = typedResult.value.verdict
+    if (v === 'correct')
+      return { tone: 'good', text: autoRating.value === 4 ? 'Correct, and quick!' : 'Correct!' }
+    if (v === 'close') return { tone: 'close', text: 'Almost. Check the highlighted letters.' }
+    return { tone: 'bad', text: typed.value.trim() ? 'Not quite.' : 'Here’s the answer.' }
+  }
+  if (cardMode.value === 'choose' && picked.value !== null) {
+    return pickedCorrect.value
+      ? { tone: 'good', text: autoRating.value === 4 ? 'Correct, and quick!' : 'Correct!' }
+      : { tone: 'bad', text: 'Not quite.' }
+  }
+  return null
+})
+
+const TONE_CLASS: Record<string, string> = {
+  good: 'text-emerald-700 dark:text-emerald-400',
+  close: 'text-amber-700 dark:text-amber-400',
+  bad: 'text-rose-700 dark:text-rose-400',
+}
 
 async function rate(r: Rating) {
   const c = card.value
@@ -154,36 +250,47 @@ const BUTTONS: { rating: Rating; label: string; key: string; cls: string }[] = [
   },
 ]
 
-// Multiple choice: 1-4 pick an option, then Space or Enter continues.
-// Show answer: Space or Enter reveals and then rates Good; 1-4 rate, as in Anki.
+/** The four rating buttons show in Flip mode, and in Type/Choose after "Rate it yourself". */
+const showRatingButtons = computed(
+  () => revealed.value && (cardMode.value === 'flip' || choosingRating.value),
+)
+
+// Keys: Choose 1-4 picks; after answering, Space or Enter continues.
+// Flip (and "Rate it yourself"): Space or Enter reveals, then rates Good; 1-4 rate.
 function onKey(e: KeyboardEvent) {
   if (e.metaKey || e.ctrlKey || e.altKey || !card.value) return
   const target = e.target instanceof Element ? e.target : null
   if (target?.closest('input, textarea, select')) return
-  if (choices.value && !choosingRating.value) {
-    const n = Number(e.key)
-    if (picked.value === null && Number.isInteger(n) && n >= 1 && n <= choices.value.length) {
+  const space = e.key === ' ' || e.key === 'Enter'
+  if (space && target?.closest('button, a')) return // the focused control handles it
+
+  if (showRatingButtons.value) {
+    if (space) {
       e.preventDefault()
-      pick(n - 1)
-    } else if (
-      picked.value !== null &&
-      (e.key === ' ' || e.key === 'Enter') &&
-      !target?.closest('button')
-    ) {
+      void rate(3)
+    } else if (['1', '2', '3', '4'].includes(e.key)) {
       e.preventDefault()
-      void rate(pickedRating.value)
+      void rate(Number(e.key) as Rating)
     }
     return
   }
-  if (!revealed.value && (e.key === ' ' || e.key === 'Enter')) {
+  if (answered.value && space) {
+    e.preventDefault()
+    void rate(autoRating.value!)
+    return
+  }
+  if (cardMode.value === 'flip' && !revealed.value && space) {
     e.preventDefault()
     revealed.value = true
-  } else if (revealed.value && (e.key === ' ' || e.key === 'Enter') && !target?.closest('button')) {
-    e.preventDefault()
-    void rate(3)
-  } else if (revealed.value && ['1', '2', '3', '4'].includes(e.key)) {
-    e.preventDefault()
-    void rate(Number(e.key) as Rating)
+  } else if (cardMode.value === 'choose' && !answered.value) {
+    const n = Number(e.key)
+    if (Number.isInteger(n) && n >= 1 && n <= (choices.value?.length ?? 0)) {
+      e.preventDefault()
+      pick(n - 1)
+    }
+  } else if (cardMode.value === 'type' && !answered.value && e.key.length === 1) {
+    // Start typing anywhere: send the key to the answer box.
+    answerField.value?.focus()
   }
 }
 
@@ -235,11 +342,49 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
 
     <template v-else-if="card && faces">
       <h1 class="sr-only">Studying {{ deck?.name }}</h1>
-      <div class="mt-6" aria-live="polite">
+
+      <div class="mt-5 flex justify-center">
+        <div
+          class="inline-flex rounded-xl border border-stone-200 bg-white p-1 text-sm dark:border-stone-700 dark:bg-stone-900"
+          role="radiogroup"
+          aria-label="How to answer"
+        >
+          <button
+            v-for="m in MODES"
+            :key="m.value"
+            type="button"
+            role="radio"
+            :aria-checked="mode === m.value"
+            :title="m.hint"
+            :disabled="(answered || revealed) && mode !== m.value"
+            class="rounded-lg px-3 py-1 font-medium transition disabled:opacity-40"
+            :class="
+              mode === m.value
+                ? 'bg-butter-200 text-butter-950 dark:bg-butter-300'
+                : 'text-stone-600 hover:text-stone-900 dark:text-stone-400 dark:hover:text-stone-100'
+            "
+            @click="setMode(m.value)"
+          >
+            {{ m.label }}
+          </button>
+        </div>
+      </div>
+      <p
+        v-if="mode !== cardMode"
+        class="mt-2 text-center text-xs text-stone-500 dark:text-stone-400"
+      >
+        {{
+          cardMode === 'flip'
+            ? 'This card has no answer to check, so it’s studied by flipping.'
+            : 'This deck needs at least four different answers for choices, so type this one.'
+        }}
+      </p>
+
+      <div class="mt-4" aria-live="polite">
         <CardFace
           :question="faces.question"
           :answer="faces.answer"
-          :revealed="revealed && (!choices || choosingRating)"
+          :revealed="(revealed && cardMode !== 'choose') || choosingRating"
         />
       </div>
 
@@ -251,81 +396,134 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
         {{ error }}
       </p>
 
-      <!-- Multiple choice -->
-      <div v-if="choices && !choosingRating" class="mt-6">
-        <ol class="grid gap-2.5 sm:grid-cols-2" aria-label="Choose the answer">
-          <li v-for="(choice, i) in choices" :key="i">
-            <button
-              type="button"
-              :disabled="picked !== null"
-              class="flex h-full w-full items-start gap-3 rounded-2xl border px-4 py-3.5 text-left transition disabled:cursor-default"
-              :class="choiceClass(i)"
-              :aria-keyshortcuts="String(i + 1)"
-              @click="pick(i)"
-            >
-              <span
-                class="flex size-6 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-xs font-semibold text-stone-500 dark:bg-stone-800 dark:text-stone-400"
-                aria-hidden="true"
-              >
-                <Check
-                  v-if="picked !== null && choice === faces.answer"
-                  class="size-4 text-emerald-600"
-                />
-                <X v-else-if="picked === i" class="size-4 text-rose-600" />
-                <template v-else>{{ i + 1 }}</template>
-              </span>
-              <span class="min-w-0 break-words whitespace-pre-line">{{ choice }}</span>
-            </button>
-          </li>
-        </ol>
-
-        <div v-if="picked !== null" class="mt-5">
-          <p
-            class="text-center font-medium"
+      <!-- Type the answer -->
+      <form
+        v-if="cardMode === 'type' && !choosingRating"
+        class="mt-6"
+        novalidate
+        @submit.prevent="submitTyped"
+      >
+        <label for="typed-answer" class="sr-only">Your answer</label>
+        <div class="flex gap-2">
+          <input
+            id="typed-answer"
+            ref="answerField"
+            v-model="typed"
+            type="text"
+            autocomplete="off"
+            autocapitalize="none"
+            autocorrect="off"
+            spellcheck="false"
+            enterkeyhint="done"
+            :readonly="answered"
+            placeholder="Type the answer"
+            class="min-w-0 flex-1 rounded-2xl border bg-white px-4 py-3.5 text-lg text-stone-900 outline-none transition placeholder:text-stone-400 focus:ring-4 dark:bg-stone-900 dark:text-stone-100 dark:placeholder:text-stone-500"
             :class="
-              pickedCorrect
-                ? 'text-emerald-700 dark:text-emerald-400'
-                : 'text-rose-700 dark:text-rose-400'
+              !typedResult
+                ? 'border-stone-200 focus:border-butter-500 focus:ring-butter-200 dark:border-stone-700 dark:focus:border-butter-400 dark:focus:ring-butter-400/20'
+                : typedResult.verdict === 'correct'
+                  ? 'border-emerald-300 bg-emerald-50 focus:ring-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/40 dark:focus:ring-emerald-900/40'
+                  : typedResult.verdict === 'close'
+                    ? 'border-amber-300 bg-amber-50 focus:ring-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:focus:ring-amber-900/40'
+                    : 'border-rose-300 bg-rose-50 focus:ring-rose-100 dark:border-rose-800 dark:bg-rose-950/40 dark:focus:ring-rose-900/40'
             "
-            role="status"
+          />
+          <button
+            v-if="!answered"
+            type="submit"
+            class="rounded-2xl bg-butter-400 px-5 text-lg font-semibold text-butter-950 shadow-sm transition hover:bg-butter-300 dark:bg-butter-300 dark:hover:bg-butter-200"
           >
-            {{
-              pickedCorrect
-                ? pickedRating === 4
-                  ? 'Correct, and quick!'
-                  : 'Correct!'
-                : 'Not quite.'
-            }}
-            <span class="font-normal text-stone-500 dark:text-stone-400">
-              {{ RATING_NAMES[pickedRating] }} · see it again in
-              {{ intervalLabel(state!.now, card.intervals[String(pickedRating)]!) }}
-            </span>
-          </p>
+            Check
+          </button>
+        </div>
+        <p v-if="!answered" class="mt-2 text-center">
           <button
             type="button"
-            :disabled="rating !== null"
-            class="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-butter-400 px-4 py-3.5 text-lg font-semibold text-butter-950 shadow-sm transition hover:bg-butter-300 disabled:opacity-60 dark:bg-butter-300 dark:hover:bg-butter-200"
-            @click="rate(pickedRating)"
+            class="text-sm text-stone-500 underline-offset-4 hover:text-stone-800 hover:underline dark:text-stone-400 dark:hover:text-stone-100"
+            @click="submitTyped"
           >
-            <LoaderCircle v-if="rating !== null" class="size-5 animate-spin" aria-label="Saving" />
-            <template v-else>
-              Continue
-              <span class="hidden text-sm font-normal opacity-60 sm:inline">Space</span>
-            </template>
+            I don’t know
           </button>
-          <p class="mt-3 text-center">
-            <button
-              type="button"
-              class="text-sm text-stone-500 underline-offset-4 hover:text-stone-800 hover:underline dark:text-stone-400 dark:hover:text-stone-100"
-              @click="choosingRating = true"
+        </p>
+        <p
+          v-if="typedResult?.diff.length"
+          class="mt-3 text-center text-lg break-words whitespace-pre-wrap"
+          aria-label="Differences from the answer"
+        >
+          <span v-for="(part, i) in typedResult.diff" :key="i" :class="DIFF_CLASS[part.kind]">{{
+            part.text
+          }}</span>
+        </p>
+      </form>
+
+      <!-- Choose from four -->
+      <ol
+        v-if="cardMode === 'choose' && !choosingRating"
+        class="mt-6 grid gap-2.5 sm:grid-cols-2"
+        aria-label="Choose the answer"
+      >
+        <li v-for="(choice, i) in choices" :key="i">
+          <button
+            type="button"
+            :disabled="answered"
+            class="flex h-full w-full items-start gap-3 rounded-2xl border px-4 py-3.5 text-left transition disabled:cursor-default"
+            :class="choiceClass(i)"
+            :aria-keyshortcuts="String(i + 1)"
+            @click="pick(i)"
+          >
+            <span
+              class="flex size-6 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-xs font-semibold text-stone-500 dark:bg-stone-800 dark:text-stone-400"
+              aria-hidden="true"
             >
-              {{ pickedCorrect ? 'Guessed it? Rate it yourself' : 'Rate it yourself' }}
-            </button>
-          </p>
-        </div>
+              <Check v-if="answered && choice === faces.answer" class="size-4 text-emerald-600" />
+              <X v-else-if="picked === i" class="size-4 text-rose-600" />
+              <template v-else>{{ i + 1 }}</template>
+            </span>
+            <span class="min-w-0 break-words whitespace-pre-line">{{ choice }}</span>
+          </button>
+        </li>
+      </ol>
+
+      <!-- Result of a typed or chosen answer -->
+      <div v-if="answered && !choosingRating" class="mt-5">
+        <p
+          v-if="verdict"
+          class="text-center font-medium"
+          :class="TONE_CLASS[verdict.tone]"
+          role="status"
+        >
+          {{ verdict.text }}
+          <span class="font-normal text-stone-500 dark:text-stone-400">
+            {{ RATING_NAMES[autoRating!] }} · see it again in
+            {{ intervalLabel(state!.now, card.intervals[String(autoRating)]!) }}
+          </span>
+        </p>
+        <button
+          ref="continueButton"
+          type="button"
+          :disabled="rating !== null"
+          class="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-butter-400 px-4 py-3.5 text-lg font-semibold text-butter-950 shadow-sm transition hover:bg-butter-300 focus-visible:ring-4 focus-visible:ring-butter-200 focus-visible:outline-none disabled:opacity-60 dark:bg-butter-300 dark:hover:bg-butter-200 dark:focus-visible:ring-butter-400/30"
+          @click="rate(autoRating!)"
+        >
+          <LoaderCircle v-if="rating !== null" class="size-5 animate-spin" aria-label="Saving" />
+          <template v-else>
+            Continue
+            <span class="hidden text-sm font-normal opacity-60 sm:inline">Enter</span>
+          </template>
+        </button>
+        <p class="mt-3 text-center">
+          <button
+            type="button"
+            class="text-sm text-stone-500 underline-offset-4 hover:text-stone-800 hover:underline dark:text-stone-400 dark:hover:text-stone-100"
+            @click="choosingRating = true"
+          >
+            {{ verdict?.tone === 'good' ? 'Guessed it? Rate it yourself' : 'Rate it yourself' }}
+          </button>
+        </p>
       </div>
 
-      <div v-else class="mt-6">
+      <!-- Flip: show answer, then rate yourself -->
+      <div v-if="cardMode === 'flip' || choosingRating" class="mt-6">
         <button
           v-if="!revealed"
           type="button"
