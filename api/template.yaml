@@ -70,6 +70,9 @@ Resources:
           ACCOUNTS_TABLE: !Ref AccountsTable
           WORKSPACES_TABLE: !Ref WorkspacesTable
           DECKS_TABLE: !Ref DecksTable
+          NOTES_TABLE: !Ref NotesTable
+          CARDS_TABLE: !Ref CardsTable
+          REVIEWS_TABLE: !Ref ReviewsTable
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref AccountsTable
@@ -77,6 +80,12 @@ Resources:
             TableName: !Ref WorkspacesTable
         - DynamoDBCrudPolicy:
             TableName: !Ref DecksTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref NotesTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref CardsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ReviewsTable
         - Statement:
             - Sid: ReadAppClientSecret
               Effect: Allow
@@ -155,6 +164,62 @@ Resources:
             Method: PATCH
             Auth:
               Authorizer: CognitoJwt
+        ListNotes:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /workspaces/{workspaceId}/decks/{deckId}/notes
+            Method: GET
+            Auth:
+              Authorizer: CognitoJwt
+        CreateNote:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /workspaces/{workspaceId}/decks/{deckId}/notes
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwt
+        GetNote:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /workspaces/{workspaceId}/decks/{deckId}/notes/{noteId}
+            Method: GET
+            Auth:
+              Authorizer: CognitoJwt
+        UpdateNote:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /workspaces/{workspaceId}/decks/{deckId}/notes/{noteId}
+            Method: PATCH
+            Auth:
+              Authorizer: CognitoJwt
+        DeleteNote:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /workspaces/{workspaceId}/decks/{deckId}/notes/{noteId}
+            Method: DELETE
+            Auth:
+              Authorizer: CognitoJwt
+        GetStudy:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /workspaces/{workspaceId}/decks/{deckId}/study
+            Method: GET
+            Auth:
+              Authorizer: CognitoJwt
+        ReviewCard:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /workspaces/{workspaceId}/decks/{deckId}/cards/{cardId}/review
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwt
         Any:
           Type: HttpApi
           Properties:
@@ -230,6 +295,105 @@ Resources:
         - AttributeName: ownerId
           KeyType: HASH
         - AttributeName: deckKey
+          KeyType: RANGE
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      DeletionProtectionEnabled: !If [IsProduction, true, false]
+      SSESpecification:
+        SSEEnabled: true
+
+  # Notes (fields, tags, card style), keyed by owner and "<ws>#<deck>#<note>".
+  NotesTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub ${AWS::StackName}-notes
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: ownerId
+          AttributeType: S
+        - AttributeName: noteKey
+          AttributeType: S
+      KeySchema:
+        - AttributeName: ownerId
+          KeyType: HASH
+        - AttributeName: noteKey
+          KeyType: RANGE
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      DeletionProtectionEnabled: !If [IsProduction, true, false]
+      SSESpecification:
+        SSEEnabled: true
+
+  # Cards and their FSRS state, keyed by owner and "<ws>#<deck>#<note>#<template>".
+  CardsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub ${AWS::StackName}-cards
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: ownerId
+          AttributeType: S
+        - AttributeName: cardKey
+          AttributeType: S
+        - AttributeName: newKey
+          AttributeType: S
+        - AttributeName: newOrder
+          AttributeType: S
+        - AttributeName: dueKey
+          AttributeType: S
+        - AttributeName: due
+          AttributeType: S
+      KeySchema:
+        - AttributeName: ownerId
+          KeyType: HASH
+        - AttributeName: cardKey
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        # New cards (sparse: only while never reviewed), in the order they were added.
+        - IndexName: byNew
+          KeySchema:
+            - AttributeName: newKey
+              KeyType: HASH
+            - AttributeName: newOrder
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        # Reviewed cards by when they're due.
+        - IndexName: byDue
+          KeySchema:
+            - AttributeName: dueKey
+              KeyType: HASH
+            - AttributeName: due
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      DeletionProtectionEnabled: !If [IsProduction, true, false]
+      SSESpecification:
+        SSEEnabled: true
+
+  # Review log, keyed by owner and "<cardKey>#<reviewed at>".
+  ReviewsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub ${AWS::StackName}-reviews
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: ownerId
+          AttributeType: S
+        - AttributeName: logKey
+          AttributeType: S
+      KeySchema:
+        - AttributeName: ownerId
+          KeyType: HASH
+        - AttributeName: logKey
           KeyType: RANGE
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true

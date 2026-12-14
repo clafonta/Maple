@@ -1,0 +1,370 @@
+"""Notes and the cards they make (docs/anki-interop.md §3: note, card_style, card).
+
+A note holds the fields (Front, Back), tags and a card style; the style decides its cards:
+  basic           -> card 0: Front, then Back
+  basic_reversed  -> card 0 as above, plus card 1: Back, then Front
+
+Tables (keyed by owner, so every read is scoped to the signed-in user):
+  notes    (ownerId, noteKey "<ws>#<deck>#<note>")
+  cards    (ownerId, cardKey "<ws>#<deck>#<note>#<template>"), with two sparse indexes:
+             byNew (newKey "<owner>#<ws>#<deck>", newOrder) while never reviewed:
+             front cards first, then reverse cards, each in the order added
+             byDue (dueKey "<owner>#<ws>#<deck>", due) once reviewed
+  reviews  (ownerId, logKey "<cardKey>#<reviewed at>")
+Each card's FSRS state is stored as JSON in `fsrs` (fsrs.Card.to_dict()).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import uuid
+from datetime import UTC, datetime
+from functools import cache
+from typing import Any
+
+from boto3.dynamodb.conditions import Key
+from fsrs import Card, State
+
+from mochi_api import decks
+from mochi_api.accounts import now_iso
+from mochi_api.errors import ApiError
+
+STYLES = {"basic": 1, "basic_reversed": 2}  # style -> number of cards
+MAX_FIELD = 5000
+MAX_TAGS = 30
+MAX_TAG = 60
+_ID = re.compile(r"^[0-9a-f]{32}$")
+_BAD_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")  # control characters except tab and newline
+
+
+@cache
+def notes_table():
+    import boto3
+
+    return boto3.resource("dynamodb").Table(os.environ["NOTES_TABLE"])
+
+
+@cache
+def cards_table():
+    import boto3
+
+    return boto3.resource("dynamodb").Table(os.environ["CARDS_TABLE"])
+
+
+@cache
+def reviews_table():
+    import boto3
+
+    return boto3.resource("dynamodb").Table(os.environ["REVIEWS_TABLE"])
+
+
+# ------------------------------------------------------------------ validation
+
+
+def clean_style(raw: Any) -> str:
+    if raw not in STYLES:
+        raise ApiError("invalid_style", 400)
+    return raw
+
+
+def clean_field(raw: Any, field: str, required: bool) -> str:
+    if raw is None:
+        raw = ""
+    if not isinstance(raw, str):
+        raise ApiError(f"invalid_{field}", 400)
+    text = raw.replace("\r\n", "\n").strip()
+    if len(text) > MAX_FIELD or _BAD_CHARS.search(text):
+        raise ApiError(f"invalid_{field}", 400)
+    if required and not text:
+        raise ApiError(f"{field}_required", 400)
+    return text
+
+
+def clean_tags(raw: Any) -> list[str]:
+    """Anki tags: no spaces (whitespace inside a tag becomes _), unique ignoring case."""
+    if raw is None:
+        return []
+    if isinstance(raw, str):
+        raw = raw.split()
+    if not isinstance(raw, list) or not all(isinstance(t, str) for t in raw):
+        raise ApiError("invalid_tags", 400)
+    tags: list[str] = []
+    seen: set[str] = set()
+    for t in raw:
+        tag = "_".join(t.split())
+        if not tag:
+            continue
+        if len(tag) > MAX_TAG or _BAD_CHARS.search(tag):
+            raise ApiError("invalid_tags", 400)
+        if tag.casefold() not in seen:
+            seen.add(tag.casefold())
+            tags.append(tag)
+    if len(tags) > MAX_TAGS:
+        raise ApiError("invalid_tags", 400)
+    return tags
+
+
+def clean_note(body: dict[str, Any], current: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Validated note content from a request body (on update, missing keys keep their value)."""
+    cur = current or {}
+    style = clean_style(body.get("style", cur.get("style", "basic")))
+    fields = body.get("fields") or {}
+    if not isinstance(fields, dict):
+        raise ApiError("invalid_request", 400, "fields must be an object")
+    front = clean_field(fields.get("front", cur.get("front")), "front", required=True)
+    # The reversed card asks with the Back, so it needs one.
+    back = clean_field(
+        fields.get("back", cur.get("back")), "back", required=style == "basic_reversed"
+    )
+    tags = clean_tags(body["tags"]) if "tags" in body else cur.get("tags", [])
+    return {"style": style, "front": front, "back": back, "tags": tags}
+
+
+def valid_note_id(note_id: str) -> str:
+    if not _ID.match(note_id):
+        raise ApiError("note_not_found", 404)
+    return note_id
+
+
+def parse_card_id(card_id: str) -> tuple[str, int]:
+    """Card IDs are "<noteId>-<template>"."""
+    m = re.match(r"^([0-9a-f]{32})-([01])$", card_id)
+    if not m:
+        raise ApiError("card_not_found", 404)
+    return m.group(1), int(m.group(2))
+
+
+# ------------------------------------------------------------------ shapes
+
+
+def prefix(workspace_id: str, deck_id: str) -> str:
+    return f"{workspace_id}#{deck_id}#"
+
+
+def deck_partition(owner_id: str, workspace_id: str, deck_id: str) -> str:
+    return f"{owner_id}#{workspace_id}#{deck_id}"
+
+
+def card_key(workspace_id: str, deck_id: str, note_id: str, template: int) -> str:
+    return f"{prefix(workspace_id, deck_id)}{note_id}#{template}"
+
+
+def fsrs_card(item: dict[str, Any]) -> Card:
+    return Card.from_dict(json.loads(item["fsrs"]))
+
+
+def card_status(item: dict[str, Any]) -> str:
+    """new, learning, relearning or review."""
+    card = fsrs_card(item)
+    if card.last_review is None:
+        return "new"
+    return {State.Learning: "learning", State.Review: "review", State.Relearning: "relearning"}[
+        card.state
+    ]
+
+
+def public_card(item: dict[str, Any]) -> dict[str, Any]:
+    status = card_status(item)
+    return {
+        "id": f"{item['noteId']}-{item['template']}",
+        "template": int(item["template"]),
+        "status": status,
+        "due": None if status == "new" else item.get("due"),
+    }
+
+
+def public_note(item: dict[str, Any], card_items: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "id": item["noteId"],
+        "deckId": item["deckId"],
+        "style": item["style"],
+        "fields": {"front": item["front"], "back": item.get("back", "")},
+        "tags": list(item.get("tags", [])),
+        "cards": [public_card(c) for c in sorted(card_items, key=lambda c: int(c["template"]))],
+        "createdAt": item["createdAt"],
+        "updatedAt": item.get("updatedAt", item["createdAt"]),
+    }
+
+
+def order_stamp() -> str:
+    """Microsecond UTC time, so cards added in the same second keep their order."""
+    return datetime.now(UTC).isoformat(timespec="microseconds")
+
+
+def new_card_item(
+    owner_id: str, workspace_id: str, deck_id: str, note_id: str, template: int, now: str
+) -> dict[str, Any]:
+    fresh = Card()
+    return {
+        "ownerId": owner_id,
+        "cardKey": card_key(workspace_id, deck_id, note_id, template),
+        "workspaceId": workspace_id,
+        "deckId": deck_id,
+        "noteId": note_id,
+        "template": template,
+        "fsrs": json.dumps(fresh.to_dict()),
+        "reps": 0,
+        "lapses": 0,
+        # Sparse index for new cards, in the order they were added.
+        "newKey": deck_partition(owner_id, workspace_id, deck_id),
+        # Front cards before reverse cards, so a note's two cards aren't studied back to back.
+        "newOrder": f"{template}#{order_stamp()}#{note_id}",
+        "createdAt": now,
+    }
+
+
+# ------------------------------------------------------------------ queries
+
+
+def _query_prefix(tbl, owner_id: str, key_name: str, key_prefix: str) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    kwargs: dict[str, Any] = {
+        "KeyConditionExpression": Key("ownerId").eq(owner_id)
+        & Key(key_name).begins_with(key_prefix)
+    }
+    while True:
+        res = tbl.query(**kwargs)
+        items += res.get("Items", [])
+        if "LastEvaluatedKey" not in res:
+            return items
+        kwargs["ExclusiveStartKey"] = res["LastEvaluatedKey"]
+
+
+def _note_item(owner_id: str, workspace_id: str, deck_id: str, note_id: str) -> dict[str, Any]:
+    res = notes_table().get_item(
+        Key={"ownerId": owner_id, "noteKey": f"{prefix(workspace_id, deck_id)}{note_id}"}
+    )
+    if "Item" not in res:
+        raise ApiError("note_not_found", 404)
+    return res["Item"]
+
+
+def _note_cards(owner_id: str, workspace_id: str, deck_id: str, note_id: str):
+    return _query_prefix(
+        cards_table(), owner_id, "cardKey", f"{prefix(workspace_id, deck_id)}{note_id}#"
+    )
+
+
+# ------------------------------------------------------------------ operations
+
+
+def list_notes(owner_id: str, workspace_id: str, deck_id: str) -> list[dict[str, Any]]:
+    """The deck's notes with their cards, newest first."""
+    decks.get_deck(owner_id, workspace_id, deck_id)
+    p = prefix(workspace_id, deck_id)
+    notes = _query_prefix(notes_table(), owner_id, "noteKey", p)
+    by_note: dict[str, list[dict[str, Any]]] = {}
+    for c in _query_prefix(cards_table(), owner_id, "cardKey", p):
+        by_note.setdefault(c["noteId"], []).append(c)
+    notes.sort(key=lambda n: n.get("addedAt", n["createdAt"]), reverse=True)
+    return [public_note(n, by_note.get(n["noteId"], [])) for n in notes]
+
+
+def get_note(owner_id: str, workspace_id: str, deck_id: str, note_id: str) -> dict[str, Any]:
+    decks.get_deck(owner_id, workspace_id, deck_id)
+    valid_note_id(note_id)
+    item = _note_item(owner_id, workspace_id, deck_id, note_id)
+    return public_note(item, _note_cards(owner_id, workspace_id, deck_id, note_id))
+
+
+def create_note(
+    owner_id: str, workspace_id: str, deck_id: str, body: dict[str, Any]
+) -> dict[str, Any]:
+    decks.get_deck(owner_id, workspace_id, deck_id)
+    content = clean_note(body)
+    now = now_iso()
+    note_id = uuid.uuid4().hex
+    item = {
+        "ownerId": owner_id,
+        "noteKey": f"{prefix(workspace_id, deck_id)}{note_id}",
+        "workspaceId": workspace_id,
+        "deckId": deck_id,
+        "noteId": note_id,
+        **content,
+        "addedAt": order_stamp(),  # sub-second, for a stable newest-first list
+        "createdAt": now,
+        "updatedAt": now,
+    }
+    card_items = [
+        new_card_item(owner_id, workspace_id, deck_id, note_id, t, now)
+        for t in range(STYLES[content["style"]])
+    ]
+    notes_table().put_item(Item=item)
+    with cards_table().batch_writer() as batch:
+        for c in card_items:
+            batch.put_item(Item=c)
+    decks.adjust_card_count(owner_id, workspace_id, deck_id, len(card_items))
+    return public_note(item, card_items)
+
+
+def update_note(
+    owner_id: str, workspace_id: str, deck_id: str, note_id: str, body: dict[str, Any]
+) -> dict[str, Any]:
+    """Change fields, tags or style. Switching styles adds or removes the reverse card."""
+    decks.get_deck(owner_id, workspace_id, deck_id)
+    valid_note_id(note_id)
+    current = _note_item(owner_id, workspace_id, deck_id, note_id)
+    content = clean_note(body, current)
+    now = now_iso()
+    res = notes_table().update_item(
+        Key={"ownerId": owner_id, "noteKey": current["noteKey"]},
+        # Placeholders for every name: "back" is a DynamoDB reserved word.
+        UpdateExpression="SET #s = :s, #f = :f, #b = :b, #t = :t, #u = :now",
+        ExpressionAttributeNames={
+            "#s": "style",
+            "#f": "front",
+            "#b": "back",
+            "#t": "tags",
+            "#u": "updatedAt",
+        },
+        ExpressionAttributeValues={
+            ":s": content["style"],
+            ":f": content["front"],
+            ":b": content["back"],
+            ":t": content["tags"],
+            ":now": now,
+        },
+        ReturnValues="ALL_NEW",
+    )
+    card_items = _note_cards(owner_id, workspace_id, deck_id, note_id)
+    wanted = STYLES[content["style"]]
+    have = {int(c["template"]) for c in card_items}
+    added = [
+        new_card_item(owner_id, workspace_id, deck_id, note_id, t, now)
+        for t in range(wanted)
+        if t not in have
+    ]
+    removed = [c for c in card_items if int(c["template"]) >= wanted]
+    with cards_table().batch_writer() as batch:
+        for c in added:
+            batch.put_item(Item=c)
+        for c in removed:
+            batch.delete_item(Key={"ownerId": owner_id, "cardKey": c["cardKey"]})
+    for c in removed:
+        _delete_reviews(owner_id, c["cardKey"] + "#")
+    decks.adjust_card_count(owner_id, workspace_id, deck_id, len(added) - len(removed))
+    kept = [c for c in card_items if c not in removed] + added
+    return public_note(res["Attributes"], kept)
+
+
+def delete_note(owner_id: str, workspace_id: str, deck_id: str, note_id: str) -> None:
+    """Delete the note, its cards and their review history."""
+    decks.get_deck(owner_id, workspace_id, deck_id)
+    valid_note_id(note_id)
+    item = _note_item(owner_id, workspace_id, deck_id, note_id)
+    card_items = _note_cards(owner_id, workspace_id, deck_id, note_id)
+    with cards_table().batch_writer() as batch:
+        for c in card_items:
+            batch.delete_item(Key={"ownerId": owner_id, "cardKey": c["cardKey"]})
+    _delete_reviews(owner_id, f"{prefix(workspace_id, deck_id)}{note_id}#")
+    notes_table().delete_item(Key={"ownerId": owner_id, "noteKey": item["noteKey"]})
+    decks.adjust_card_count(owner_id, workspace_id, deck_id, -len(card_items))
+
+
+def _delete_reviews(owner_id: str, log_prefix: str) -> None:
+    logs = _query_prefix(reviews_table(), owner_id, "logKey", log_prefix)
+    with reviews_table().batch_writer() as batch:
+        for log in logs:
+            batch.delete_item(Key={"ownerId": owner_id, "logKey": log["logKey"]})

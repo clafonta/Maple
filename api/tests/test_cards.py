@@ -1,0 +1,311 @@
+"""Notes, cards and studying, against moto's in-memory DynamoDB (real boto3 calls, GSIs and
+condition expressions included)."""
+
+import json
+from datetime import UTC, datetime, timedelta
+
+import boto3
+import pytest
+from moto import mock_aws
+
+from mochi_api import app, decks, notes, study, workspaces
+
+NOW = datetime(2026, 12, 14, 17, 0, tzinfo=UTC)
+
+
+def _table(ddb, name, sk, gsis=()):
+    attrs = [
+        {"AttributeName": "ownerId", "AttributeType": "S"},
+        {"AttributeName": sk, "AttributeType": "S"},
+    ]
+    kwargs = {}
+    if gsis:
+        for pk, rk, _ in gsis:
+            attrs += [
+                {"AttributeName": pk, "AttributeType": "S"},
+                {"AttributeName": rk, "AttributeType": "S"},
+            ]
+        kwargs["GlobalSecondaryIndexes"] = [
+            {
+                "IndexName": idx,
+                "KeySchema": [
+                    {"AttributeName": pk, "KeyType": "HASH"},
+                    {"AttributeName": rk, "KeyType": "RANGE"},
+                ],
+                "Projection": {"ProjectionType": "ALL"},
+            }
+            for pk, rk, idx in gsis
+        ]
+    ddb.create_table(
+        TableName=name,
+        AttributeDefinitions=attrs,
+        KeySchema=[
+            {"AttributeName": "ownerId", "KeyType": "HASH"},
+            {"AttributeName": sk, "KeyType": "RANGE"},
+        ],
+        BillingMode="PAY_PER_REQUEST",
+        **kwargs,
+    )
+
+
+@pytest.fixture
+def aws(monkeypatch):
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
+    for env, name in [
+        ("WORKSPACES_TABLE", "ws"),
+        ("DECKS_TABLE", "decks"),
+        ("NOTES_TABLE", "notes"),
+        ("CARDS_TABLE", "cards"),
+        ("REVIEWS_TABLE", "reviews"),
+    ]:
+        monkeypatch.setenv(env, name)
+    caches = [
+        workspaces.table,
+        decks.table,
+        notes.notes_table,
+        notes.cards_table,
+        notes.reviews_table,
+    ]
+    for c in caches:
+        c.cache_clear()
+    with mock_aws():
+        ddb = boto3.client("dynamodb")
+        _table(ddb, "ws", "workspaceId")
+        _table(ddb, "decks", "deckKey")
+        _table(ddb, "notes", "noteKey")
+        _table(
+            ddb, "cards", "cardKey", [("newKey", "newOrder", "byNew"), ("dueKey", "due", "byDue")]
+        )
+        _table(ddb, "reviews", "logKey")
+        yield
+    for c in caches:
+        c.cache_clear()
+
+
+def call(method, path, body=None, sub="user-1", query=None):
+    ctx = {
+        "http": {"method": method, "path": path},
+        "authorizer": {"jwt": {"claims": {"sub": sub}}},
+    }
+    event = {"rawPath": path, "requestContext": ctx}
+    if body is not None:
+        event["body"] = json.dumps(body)
+    if query:
+        event["queryStringParameters"] = query
+    res = app.handler(event, None)
+    return res["statusCode"], json.loads(res["body"])
+
+
+@pytest.fixture
+def deck(aws):
+    ws = call("POST", "/workspaces", {"name": "Spanish"})[1]["workspace"]["id"]
+    d = call("POST", f"/workspaces/{ws}/decks", {"name": "Verbs"})[1]["deck"]["id"]
+    return f"/workspaces/{ws}/decks/{d}", ws, d
+
+
+def add(base, front="hablar", back="to speak", style="basic", tags=None):
+    status, body = call(
+        "POST",
+        f"{base}/notes",
+        {"style": style, "fields": {"front": front, "back": back}, "tags": tags or []},
+    )
+    assert status == 201, body
+    return body["note"]
+
+
+def deck_count(base):
+    ws, d = base.split("/")[2], base.split("/")[4]
+    return call("GET", f"/workspaces/{ws}/decks/{d}")[1]["deck"]["cardCount"]
+
+
+# ------------------------------------------------------------------ notes
+
+
+def test_basic_note_makes_one_card_and_reversed_two(deck):
+    base, *_ = deck
+    basic = add(base)
+    assert [c["template"] for c in basic["cards"]] == [0]
+    assert basic["cards"][0]["status"] == "new"
+    rev = add(
+        base, "comer", "to eat", style="basic_reversed", tags=["food", "verbs  irregular", "Food"]
+    )
+    assert [c["template"] for c in rev["cards"]] == [0, 1]
+    assert rev["tags"] == [
+        "food",
+        "verbs_irregular",
+    ]  # spaces become _, duplicates ignoring case drop
+    assert deck_count(base) == 3
+
+    status, body = call("GET", f"{base}/notes")
+    assert status == 200
+    assert [n["fields"]["front"] for n in body["notes"]] == ["comer", "hablar"]  # newest first
+
+
+def test_validation(deck):
+    base, *_ = deck
+    for body, code in [
+        ({"style": "cloze", "fields": {"front": "a"}}, "invalid_style"),
+        ({"fields": {"front": "  "}}, "front_required"),
+        ({"style": "basic_reversed", "fields": {"front": "a", "back": ""}}, "back_required"),
+        ({"fields": {"front": "x" * 5001}}, "invalid_front"),
+        ({"fields": {"front": "a"}, "tags": [1]}, "invalid_tags"),
+    ]:
+        assert call("POST", f"{base}/notes", body) == (400, {"error": code})
+    # Basic allows an empty back, and keeps line breaks.
+    note = add(base, "line one\nline two", "")
+    assert note["fields"] == {"front": "line one\nline two", "back": ""}
+
+
+def test_switching_style_adds_and_removes_the_reverse_card(deck):
+    base, *_ = deck
+    note = add(base)
+    path = f"{base}/notes/{note['id']}"
+    status, body = call("PATCH", path, {"style": "basic_reversed"})
+    assert status == 200 and [c["template"] for c in body["note"]["cards"]] == [0, 1]
+    assert deck_count(base) == 2
+    status, body = call("PATCH", path, {"style": "basic", "fields": {"front": "hablar (v.)"}})
+    assert [c["template"] for c in body["note"]["cards"]] == [0]
+    assert body["note"]["fields"] == {"front": "hablar (v.)", "back": "to speak"}  # back kept
+    assert deck_count(base) == 1
+    assert call("GET", path)[1]["note"]["fields"]["front"] == "hablar (v.)"
+
+
+def test_delete_note_removes_cards_and_history(deck):
+    base, *_ = deck
+    note = add(base, style="basic_reversed")
+    call("POST", f"{base}/cards/{note['id']}-0/review", {"rating": 3})
+    assert call("DELETE", f"{base}/notes/{note['id']}") == (200, {"status": "deleted"})
+    assert call("GET", f"{base}/notes/{note['id']}")[0] == 404
+    assert deck_count(base) == 0
+    assert boto3.resource("dynamodb").Table("reviews").scan()["Count"] == 0
+    assert boto3.resource("dynamodb").Table("cards").scan()["Count"] == 0
+
+
+def test_other_users_cannot_touch_notes(deck):
+    base, *_ = deck
+    note = add(base)
+    assert call("GET", f"{base}/notes", sub="user-2")[0] == 404
+    assert call("POST", f"{base}/notes", {"fields": {"front": "x"}}, sub="user-2")[0] == 404
+    assert call("DELETE", f"{base}/notes/{note['id']}", sub="user-2")[0] == 404
+    assert (
+        call("POST", f"{base}/cards/{note['id']}-0/review", {"rating": 3}, sub="user-2")[0] == 404
+    )
+
+
+# ------------------------------------------------------------------ study
+
+
+def test_study_new_card_then_learning_then_review(deck):
+    base, ws, d = deck
+    note = add(base)
+    card_id = f"{note['id']}-0"
+
+    state = study.study_state("user-1", ws, d, "America/Los_Angeles", NOW)
+    assert state["counts"] == {"new": 1, "learning": 0, "review": 0}
+    assert state["card"]["id"] == card_id and state["card"]["fields"]["front"] == "hablar"
+    # Interval previews: Again comes back soonest, Easy latest.
+    iv = state["card"]["intervals"]
+    assert iv["1"] < iv["3"] < iv["4"]
+
+    after = study.review("user-1", ws, d, card_id, {"rating": 3, "tz": "America/Los_Angeles"}, NOW)
+    # Good on a new card: a 10-minute learning step, studied ahead within 20 minutes.
+    assert after["counts"] == {"new": 0, "learning": 1, "review": 0}
+    assert after["card"]["status"] == "learning"
+
+    later = NOW + timedelta(minutes=11)
+    after = study.review("user-1", ws, d, card_id, {"rating": 3}, later)
+    assert after["card"] is None  # graduated to review, due in days
+    assert after["nextDueAt"] > study.utc_iso(later + timedelta(hours=12))
+
+    days_later = datetime.fromisoformat(after["nextDueAt"]) + timedelta(minutes=1)
+    due = study.study_state("user-1", ws, d, None, days_later)
+    assert due["counts"]["review"] == 1 and due["card"]["status"] == "review"
+
+    logs = boto3.resource("dynamodb").Table("reviews").scan()["Items"]
+    assert sorted(int(log["rating"]) for log in logs) == [3, 3]
+
+
+def test_new_cards_per_day_limit(deck, monkeypatch):
+    base, ws, d = deck
+    monkeypatch.setattr(study, "NEW_PER_DAY", 2)
+    first = add(base, "uno", "one")
+    add(base, "dos", "two")
+    add(base, "tres", "three")
+    assert study.study_state("user-1", ws, d, None, NOW)["counts"]["new"] == 2
+    study.review(
+        "user-1", ws, d, f"{first['id']}-0", {"rating": 4}, NOW
+    )  # Easy: straight to review
+    state = study.study_state("user-1", ws, d, None, NOW)
+    assert state["counts"]["new"] == 1  # one of today's two is used
+    tomorrow = NOW + timedelta(days=1)
+    assert study.study_state("user-1", ws, d, None, tomorrow)["counts"]["new"] == 2
+
+
+def test_new_cards_come_in_the_order_added(deck):
+    base, ws, d = deck
+    a = add(base, "a", "1")
+    add(base, "b", "2")
+    assert study.study_state("user-1", ws, d, None, NOW)["card"]["id"] == f"{a['id']}-0"
+
+
+def test_review_rejects_bad_ratings_and_double_submits(deck, monkeypatch):
+    base, ws, d = deck
+    note = add(base)
+    card = f"{note['id']}-0"
+    assert call("POST", f"{base}/cards/{card}/review", {"rating": 5}) == (
+        400,
+        {"error": "invalid_rating"},
+    )
+    assert call("POST", f"{base}/cards/{'0' * 32}-0/review", {"rating": 3})[0] == 404
+
+    # Simulate a second tab: the card changed between reading and writing it.
+    real_table = notes.cards_table()
+    stale = real_table.get_item(
+        Key={"ownerId": "user-1", "cardKey": notes.card_key(ws, d, note["id"], 0)}
+    )
+    study.review("user-1", ws, d, card, {"rating": 3}, NOW)
+
+    class StaleTable:
+        def __getattr__(self, name):
+            return getattr(real_table, name)
+
+        def get_item(self, **_):
+            return stale
+
+    monkeypatch.setattr(notes, "cards_table", lambda: StaleTable())
+    with pytest.raises(Exception) as exc:
+        study.review("user-1", ws, d, card, {"rating": 3}, NOW + timedelta(minutes=1))
+    assert getattr(exc.value, "code", None) == "card_changed"
+
+
+def test_study_endpoint(deck):
+    base, *_ = deck
+    add(base)
+    status, body = call("GET", f"{base}/study", query={"tz": "Not/AZone"})
+    assert status == 200 and body["counts"]["new"] == 1
+
+
+def test_local_today():
+    late = datetime(2026, 12, 14, 7, 30, tzinfo=UTC)  # 23:30 the day before in Los Angeles
+    assert study.local_today("America/Los_Angeles", late) == "2026-12-13"
+    assert study.local_today("bogus", late) == "2026-12-14"
+
+
+def test_deck_and_workspace_updates_against_real_expressions(deck):
+    """The deck and workspace tests use simple fakes; check their update expressions here."""
+    _, ws, d = deck
+    status, body = call(
+        "PATCH", f"/workspaces/{ws}/decks/{d}", {"name": "Verbos", "description": "x"}
+    )
+    assert status == 200 and body["deck"]["description"] == "x"
+    assert call("PATCH", f"/workspaces/{ws}", {"name": "Español"})[0] == 200
+
+
+def test_reverse_cards_wait_until_front_cards_are_started(deck):
+    base, ws, d = deck
+    first = add(base, "tener", "to have", style="basic_reversed")
+    second = add(base, "ir", "to go", style="basic_reversed")
+    state = study.review("user-1", ws, d, f"{first['id']}-0", {"rating": 4}, NOW)
+    assert state["card"]["id"] == f"{second['id']}-0"  # not tener's reverse card

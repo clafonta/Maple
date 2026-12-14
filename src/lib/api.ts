@@ -245,7 +245,172 @@ export function updateDeck(
   )
 }
 
+export type CardStyle = 'basic' | 'basic_reversed'
+export type CardStatus = 'new' | 'learning' | 'relearning' | 'review'
+
+export interface NoteFields {
+  front: string
+  back: string
+}
+
+export interface CardSummary {
+  id: string
+  template: number
+  status: CardStatus
+  due: string | null
+}
+
+export interface Note {
+  id: string
+  deckId: string
+  style: CardStyle
+  fields: NoteFields
+  tags: string[]
+  cards: CardSummary[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface NoteInput {
+  style?: CardStyle
+  fields?: Partial<NoteFields>
+  tags?: string[]
+}
+
+/** 1 Again, 2 Hard, 3 Good, 4 Easy */
+export type Rating = 1 | 2 | 3 | 4
+
+export interface StudyCard extends CardSummary {
+  style: CardStyle
+  fields: NoteFields
+  tags: string[]
+  /** When the card would next be due for each rating, keyed "1".."4". */
+  intervals: Record<string, string>
+}
+
+export interface StudyState {
+  counts: { new: number; learning: number; review: number }
+  card: StudyCard | null
+  nextDueAt: string | null
+  now: string
+}
+
+function notesPath(workspaceId: string, deckId: string, noteId?: string): string {
+  const base = `${decksPath(workspaceId, deckId)}/notes`
+  return noteId ? `${base}/${encodeURIComponent(noteId)}` : base
+}
+
+export function listNotes(
+  accessToken: string,
+  workspaceId: string,
+  deckId: string,
+  fetchImpl: typeof fetch = fetch,
+) {
+  return request<{ notes: Note[] }>(
+    notesPath(workspaceId, deckId),
+    { headers: bearer(accessToken) },
+    fetchImpl,
+  )
+}
+
+export function getNote(
+  accessToken: string,
+  workspaceId: string,
+  deckId: string,
+  noteId: string,
+  fetchImpl: typeof fetch = fetch,
+) {
+  return request<{ note: Note }>(
+    notesPath(workspaceId, deckId, noteId),
+    { headers: bearer(accessToken) },
+    fetchImpl,
+  )
+}
+
+export function createNote(
+  accessToken: string,
+  workspaceId: string,
+  deckId: string,
+  input: NoteInput,
+  fetchImpl: typeof fetch = fetch,
+) {
+  return request<{ note: Note }>(
+    notesPath(workspaceId, deckId),
+    jsonWithToken(accessToken, 'POST', input),
+    fetchImpl,
+  )
+}
+
+export function updateNote(
+  accessToken: string,
+  workspaceId: string,
+  deckId: string,
+  noteId: string,
+  input: NoteInput,
+  fetchImpl: typeof fetch = fetch,
+) {
+  return request<{ note: Note }>(
+    notesPath(workspaceId, deckId, noteId),
+    jsonWithToken(accessToken, 'PATCH', input),
+    fetchImpl,
+  )
+}
+
+export function deleteNote(
+  accessToken: string,
+  workspaceId: string,
+  deckId: string,
+  noteId: string,
+  fetchImpl: typeof fetch = fetch,
+) {
+  return request<{ status: string }>(
+    notesPath(workspaceId, deckId, noteId),
+    { method: 'DELETE', headers: bearer(accessToken) },
+    fetchImpl,
+  )
+}
+
+export function getStudy(
+  accessToken: string,
+  workspaceId: string,
+  deckId: string,
+  tz: string,
+  fetchImpl: typeof fetch = fetch,
+) {
+  const q = new URLSearchParams({ tz }).toString()
+  return request<StudyState>(
+    `${decksPath(workspaceId, deckId)}/study?${q}`,
+    { headers: bearer(accessToken) },
+    fetchImpl,
+  )
+}
+
+export function reviewCard(
+  accessToken: string,
+  workspaceId: string,
+  deckId: string,
+  cardId: string,
+  review: { rating: Rating; tz: string; durationMs?: number },
+  fetchImpl: typeof fetch = fetch,
+) {
+  return request<StudyState>(
+    `${decksPath(workspaceId, deckId)}/cards/${encodeURIComponent(cardId)}/review`,
+    jsonWithToken(accessToken, 'POST', review),
+    fetchImpl,
+  )
+}
+
 const MESSAGES: Record<string, string> = {
+  front_required: 'Write something on the front.',
+  back_required: 'A reversed card needs a back too, since it asks with the back.',
+  invalid_front: 'Keep the front to 5,000 characters.',
+  invalid_back: 'Keep the back to 5,000 characters.',
+  invalid_tags: 'Tags can be up to 60 characters each, with at most 30 tags.',
+  invalid_style: 'Choose a card style.',
+  note_not_found: "That card doesn't exist, or it isn't yours.",
+  card_not_found: "That card doesn't exist anymore.",
+  card_changed: 'This card was just reviewed somewhere else. Loading the next one.',
+  invalid_rating: 'Choose Again, Hard, Good or Easy.',
   invalid_deck_name: 'Give the deck a name of up to 100 characters.',
   invalid_description: 'Keep the description to 280 characters.',
   deck_name_taken: 'This workspace already has a deck with that name.',

@@ -66,7 +66,7 @@ def public(item: dict[str, Any]) -> dict[str, Any]:
         "workspaceId": item["workspaceId"],
         "name": item["name"],
         "description": item.get("description", ""),
-        "cardCount": int(item.get("cardCount", 0)),
+        "cardCount": max(int(item.get("cardCount", 0)), 0),
         "createdAt": item["createdAt"],
         "updatedAt": item.get("updatedAt", item["createdAt"]),
     }
@@ -174,3 +174,50 @@ def update_deck(
             raise ApiError("deck_not_found", 404) from err
         raise
     return public(res["Attributes"])
+
+
+def deck_item(owner_id: str, workspace_id: str, deck_id: str, tbl=None) -> dict[str, Any]:
+    """The stored deck (with its counters); 404 if it isn't the owner's."""
+    tbl = tbl or table()
+    workspaces.valid_id(workspace_id)
+    if not _ID.match(deck_id):
+        raise ApiError("deck_not_found", 404)
+    res = tbl.get_item(Key={"ownerId": owner_id, "deckKey": deck_key(workspace_id, deck_id)})
+    if "Item" not in res:
+        raise ApiError("deck_not_found", 404)
+    return res["Item"]
+
+
+def adjust_card_count(owner_id: str, workspace_id: str, deck_id: str, delta: int, tbl=None):
+    if delta:
+        (tbl or table()).update_item(
+            Key={"ownerId": owner_id, "deckKey": deck_key(workspace_id, deck_id)},
+            UpdateExpression="ADD cardCount :d",
+            ExpressionAttributeValues={":d": delta},
+        )
+
+
+def new_done_today(item: dict[str, Any], today: str) -> int:
+    """New cards started today in this deck (the counter resets each local day)."""
+    return int(item.get("newDone", 0)) if item.get("newDay") == today else 0
+
+
+def count_new_started(owner_id: str, workspace_id: str, deck_id: str, today: str, tbl=None):
+    """Record that a new card was reviewed for the first time today."""
+    tbl = tbl or table()
+    key = {"ownerId": owner_id, "deckKey": deck_key(workspace_id, deck_id)}
+    try:
+        tbl.update_item(
+            Key=key,
+            UpdateExpression="ADD newDone :one",
+            ConditionExpression="newDay = :today",
+            ExpressionAttributeValues={":one": 1, ":today": today},
+        )
+    except ClientError as err:
+        if err.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise
+        tbl.update_item(
+            Key=key,
+            UpdateExpression="SET newDay = :today, newDone = :one",
+            ExpressionAttributeValues={":one": 1, ":today": today},
+        )

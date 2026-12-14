@@ -15,7 +15,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from mochi_api import __version__, accounts, auth, decks, workspaces
+from mochi_api import __version__, accounts, auth, decks, notes, study, workspaces
 from mochi_api.errors import ApiError
 from mochi_api.phone import mask_phone, normalize_us_phone
 
@@ -163,6 +163,43 @@ def update_deck(event: Event, workspace_id: str, deck_id: str) -> Response:
     return json_response(200, {"deck": deck})
 
 
+def list_notes(event: Event, workspace_id: str, deck_id: str) -> Response:
+    return json_response(200, {"notes": notes.list_notes(user_id(event), workspace_id, deck_id)})
+
+
+def create_note(event: Event, workspace_id: str, deck_id: str) -> Response:
+    owner = user_id(event)
+    note = notes.create_note(owner, workspace_id, deck_id, json_body(event))
+    return json_response(201, {"note": note})
+
+
+def get_note(event: Event, workspace_id: str, deck_id: str, note_id: str) -> Response:
+    note = notes.get_note(user_id(event), workspace_id, deck_id, note_id)
+    return json_response(200, {"note": note})
+
+
+def update_note(event: Event, workspace_id: str, deck_id: str, note_id: str) -> Response:
+    owner = user_id(event)
+    note = notes.update_note(owner, workspace_id, deck_id, note_id, json_body(event))
+    return json_response(200, {"note": note})
+
+
+def delete_note(event: Event, workspace_id: str, deck_id: str, note_id: str) -> Response:
+    notes.delete_note(user_id(event), workspace_id, deck_id, note_id)
+    return json_response(200, {"status": "deleted"})
+
+
+def get_study(event: Event, workspace_id: str, deck_id: str) -> Response:
+    tz = (event.get("queryStringParameters") or {}).get("tz")
+    return json_response(200, study.study_state(user_id(event), workspace_id, deck_id, tz))
+
+
+def review_card(event: Event, workspace_id: str, deck_id: str, card_id: str) -> Response:
+    owner = user_id(event)
+    state = study.review(owner, workspace_id, deck_id, card_id, json_body(event))
+    return json_response(200, state)
+
+
 ROUTES: dict[tuple[str, str], Route] = {
     ("GET", "/health"): health,
     ("POST", "/auth/start"): auth_start,
@@ -190,6 +227,17 @@ PATTERN_ROUTES: list[tuple[str, re.Pattern[str], Callable[..., Response]]] = [
         re.compile(r"^/workspaces/(?P<workspace_id>[^/]+)/decks/(?P<deck_id>[^/]+)$"),
         update_deck,
     ),
+]
+
+_DECK = r"^/workspaces/(?P<workspace_id>[^/]+)/decks/(?P<deck_id>[^/]+)"
+PATTERN_ROUTES += [
+    ("GET", re.compile(_DECK + r"/notes$"), list_notes),
+    ("POST", re.compile(_DECK + r"/notes$"), create_note),
+    ("GET", re.compile(_DECK + r"/notes/(?P<note_id>[^/]+)$"), get_note),
+    ("PATCH", re.compile(_DECK + r"/notes/(?P<note_id>[^/]+)$"), update_note),
+    ("DELETE", re.compile(_DECK + r"/notes/(?P<note_id>[^/]+)$"), delete_note),
+    ("GET", re.compile(_DECK + r"/study$"), get_study),
+    ("POST", re.compile(_DECK + r"/cards/(?P<card_id>[^/]+)/review$"), review_card),
 ]
 
 

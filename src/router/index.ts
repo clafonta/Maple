@@ -33,6 +33,27 @@ const router = createRouter({
       props: true,
       meta: { requiresAuth: true },
     },
+    {
+      path: '/workspaces/:id/decks/:deckId/cards/new',
+      name: 'note-new',
+      component: () => import('@/views/NoteEditorView.vue'),
+      props: true,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/workspaces/:id/decks/:deckId/cards/:noteId',
+      name: 'note-edit',
+      component: () => import('@/views/NoteEditorView.vue'),
+      props: true,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/workspaces/:id/decks/:deckId/study',
+      name: 'study',
+      component: () => import('@/views/StudyView.vue'),
+      props: true,
+      meta: { requiresAuth: true },
+    },
     { path: '/status', name: 'status', component: () => import('@/views/StatusView.vue') },
     {
       path: '/:pathMatch(.*)*',

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { ChevronRight, LoaderCircle, NotebookPen, Pencil } from '@lucide/vue'
+import { ChevronRight, LoaderCircle, Pencil } from '@lucide/vue'
 import DeckForm from '@/components/DeckForm.vue'
+import DeckNotes from '@/components/DeckNotes.vue'
 import {
   ApiError,
   errorMessage,
@@ -148,19 +149,7 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
         </p>
       </div>
 
-      <section
-        class="mt-8 flex flex-col items-center rounded-3xl border border-dashed border-butter-300 bg-white/50 px-6 py-16 text-center dark:border-stone-700 dark:bg-stone-900/40"
-      >
-        <span
-          class="flex size-12 items-center justify-center rounded-2xl bg-butter-100 text-butter-700 dark:bg-butter-400/10 dark:text-butter-300"
-        >
-          <NotebookPen class="size-6" aria-hidden="true" />
-        </span>
-        <h2 class="mt-4 font-semibold">No cards yet</h2>
-        <p class="mt-1 max-w-sm text-sm text-stone-500 dark:text-stone-400">
-          This deck's cards will live here. Adding cards and importing from Anki come next.
-        </p>
-      </section>
+      <DeckNotes :workspace-id="id" :deck-id="deckId" />
     </template>
   </div>
 </template>
