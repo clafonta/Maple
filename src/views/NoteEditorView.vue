@@ -3,7 +3,7 @@
 // a Basic + reversed note makes two cards that share the same fields.
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { ArrowLeft, Check, LoaderCircle, Trash2 } from '@lucide/vue'
+import { ArrowLeft, Check, GraduationCap, List, LoaderCircle, Trash2 } from '@lucide/vue'
 import CardFace from '@/components/CardFace.vue'
 import {
   ApiError,
@@ -22,6 +22,7 @@ import {
   cardFaces,
   cardLabel,
   clozeNumbers,
+  clozePlain,
   MAX_CLOZE,
   nextClozeNumber,
   noteTemplates,
@@ -45,12 +46,17 @@ const back = ref('')
 const tagText = ref('')
 const saving = ref(false)
 const saveError = ref('')
-const added = ref(0) // cards added in this visit, for the "Added" confirmation
+const added = ref(0) // notes added in this visit, for the "Added" confirmation
+const lastAdded = ref<{ text: string; cards: number } | null>(null)
 const confirmingDelete = ref(false)
 const deleting = ref(false)
 const frontField = ref<HTMLTextAreaElement>()
 
 const deckLink = computed(() => ({ name: 'deck', params: { id: props.id, deckId: props.deckId } }))
+const studyLink = computed(() => ({
+  name: 'study',
+  params: { id: props.id, deckId: props.deckId },
+}))
 
 async function load() {
   loading.value = true
@@ -116,8 +122,12 @@ async function save(addAnother: boolean) {
   }
   try {
     if (isNew.value) {
-      await authed((t) => createNote(t, props.id, props.deckId, input))
+      const { note: created } = await authed((t) => createNote(t, props.id, props.deckId, input))
       added.value += 1
+      lastAdded.value = {
+        text: created.style === 'cloze' ? clozePlain(created.fields.front) : created.fields.front,
+        cards: created.cards.length,
+      }
       if (addAnother) {
         // Keep the style and tags: people tend to add a run of similar cards.
         front.value = ''
@@ -235,14 +245,38 @@ const field =
           <h1 class="text-2xl font-semibold tracking-tight">
             {{ isNew ? 'Add a card' : 'Edit card' }}
           </h1>
+        </div>
+
+        <!-- After adding: go study it, or see it in the deck's list -->
+        <div
+          v-if="lastAdded"
+          class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 dark:border-emerald-900/50 dark:bg-emerald-400/10"
+          role="status"
+        >
           <p
-            v-if="added"
-            class="inline-flex items-center gap-1.5 text-sm text-emerald-700 dark:text-emerald-400"
-            role="status"
+            class="flex min-w-0 flex-1 items-center gap-2 text-sm text-emerald-800 dark:text-emerald-200"
           >
-            <Check class="size-4" aria-hidden="true" />
-            Added {{ added }} {{ added === 1 ? 'card' : 'cards' }}
+            <Check class="size-4 shrink-0" aria-hidden="true" />
+            <span class="min-w-0">
+              Added <span class="font-semibold">“{{ lastAdded.text }}”</span>
+              <template v-if="lastAdded.cards > 1"> ({{ lastAdded.cards }} cards)</template>
+              <template v-if="added > 1"> · {{ added }} added so far</template>
+            </span>
           </p>
+          <div class="flex shrink-0 gap-2">
+            <RouterLink
+              :to="studyLink"
+              class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-500 dark:bg-emerald-500 dark:text-emerald-950 dark:hover:bg-emerald-400"
+            >
+              <GraduationCap class="size-4" aria-hidden="true" /> Study now
+            </RouterLink>
+            <RouterLink
+              :to="deckLink"
+              class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-emerald-800 transition hover:bg-emerald-100 dark:text-emerald-200 dark:hover:bg-emerald-400/10"
+            >
+              <List class="size-4" aria-hidden="true" /> See all cards
+            </RouterLink>
+          </div>
         </div>
 
         <fieldset class="mt-5">
