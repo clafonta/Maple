@@ -6,7 +6,7 @@
 // The server picks the next card and runs FSRS; each rating returns the next state.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { ArrowLeft, Check, LoaderCircle, PartyPopper, X } from '@lucide/vue'
+import { ArrowLeft, Check, LoaderCircle, PartyPopper, Undo2, X } from '@lucide/vue'
 import CardFace from '@/components/CardFace.vue'
 import {
   ApiError,
@@ -14,6 +14,7 @@ import {
   getDeck,
   getStudy,
   reviewCard,
+  undoReview,
   type Deck,
   type Rating,
   type StudyState,
@@ -48,6 +49,9 @@ const revealed = ref(false)
 const rating = ref<Rating | null>(null) // the rating being saved
 const reviewedCount = ref(0)
 const choosingRating = ref(false) // Type/Choose: the user overrides Mochi's rating
+const undoStack = ref<string[]>([]) // cards rated this session, most recent last
+const undoing = ref(false)
+const MAX_UNDO = 50
 let shownAt = Date.now()
 
 // Type
@@ -210,6 +214,7 @@ async function rate(r: Rating) {
       }),
     )
     reviewedCount.value += 1
+    undoStack.value = [...undoStack.value, c.id].slice(-MAX_UNDO)
     show(next)
   } catch (err) {
     if (err instanceof ApiError && err.code === 'card_changed') {
@@ -220,6 +225,25 @@ async function rate(r: Rating) {
     }
   } finally {
     rating.value = null
+  }
+}
+
+async function undo() {
+  const cardId = undoStack.value[undoStack.value.length - 1]
+  if (!cardId || undoing.value || rating.value) return
+  undoing.value = true
+  error.value = ''
+  try {
+    const next = await authed((t) => undoReview(t, props.id, props.deckId, cardId, tz))
+    undoStack.value = undoStack.value.slice(0, -1)
+    reviewedCount.value = Math.max(reviewedCount.value - 1, 0)
+    show(next)
+  } catch (err) {
+    error.value = errorMessage(err)
+    // A rating that can't be undone blocks the ones before it too.
+    if (err instanceof ApiError && err.code === 'undo_unavailable') undoStack.value = []
+  } finally {
+    undoing.value = false
   }
 }
 
@@ -258,9 +282,15 @@ const showRatingButtons = computed(
 // Keys: Choose 1-4 picks; after answering, Space or Enter continues.
 // Flip (and "Rate it yourself"): Space or Enter reveals, then rates Good; 1-4 rate.
 function onKey(e: KeyboardEvent) {
-  if (e.metaKey || e.ctrlKey || e.altKey || !card.value) return
   const target = e.target instanceof Element ? e.target : null
   if (target?.closest('input, textarea, select')) return
+  // Z or Ctrl/Cmd+Z: undo the last rating.
+  if (e.key.toLowerCase() === 'z' && !e.altKey && !e.shiftKey && undoStack.value.length) {
+    e.preventDefault()
+    void undo()
+    return
+  }
+  if (e.metaKey || e.ctrlKey || e.altKey || !card.value) return
   const space = e.key === ' ' || e.key === 'Enter'
   if (space && target?.closest('button, a')) return // the focused control handles it
 
@@ -317,19 +347,34 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
         <ArrowLeft class="size-4 shrink-0" aria-hidden="true" />
         <span class="truncate">{{ deck?.name ?? 'Back to deck' }}</span>
       </RouterLink>
-      <p
-        v-if="state && card"
-        class="flex shrink-0 gap-3 text-sm tabular-nums"
-        aria-label="Cards left"
-      >
-        <span class="text-sky-600 dark:text-sky-400" title="New">{{ state.counts.new }}</span>
-        <span class="text-rose-600 dark:text-rose-400" title="Learning">{{
-          state.counts.learning
-        }}</span>
-        <span class="text-emerald-600 dark:text-emerald-400" title="To review">{{
-          state.counts.review
-        }}</span>
-      </p>
+      <div class="flex shrink-0 items-center gap-4">
+        <button
+          v-if="undoStack.length"
+          type="button"
+          :disabled="undoing || rating !== null"
+          class="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm text-stone-500 transition hover:bg-butter-100 hover:text-stone-800 disabled:opacity-50 dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-100"
+          title="Undo the last rating (Z)"
+          aria-keyshortcuts="Z"
+          @click="undo"
+        >
+          <LoaderCircle v-if="undoing" class="size-4 animate-spin" aria-hidden="true" />
+          <Undo2 v-else class="size-4" aria-hidden="true" />
+          Undo
+        </button>
+        <p
+          v-if="state && card"
+          class="flex shrink-0 gap-3 text-sm tabular-nums"
+          aria-label="Cards left"
+        >
+          <span class="text-sky-600 dark:text-sky-400" title="New">{{ state.counts.new }}</span>
+          <span class="text-rose-600 dark:text-rose-400" title="Learning">{{
+            state.counts.learning
+          }}</span>
+          <span class="text-emerald-600 dark:text-emerald-400" title="To review">{{
+            state.counts.review
+          }}</span>
+        </p>
+      </div>
     </div>
 
     <div v-if="loading" class="mt-24 flex justify-center">
@@ -582,6 +627,9 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
         <template v-else-if="!reviewedCount">
           You've started today's new cards. More unlock tomorrow.
         </template>
+      </p>
+      <p v-if="error" class="mt-3 text-sm text-rose-600 dark:text-rose-400" role="alert">
+        {{ error }}
       </p>
       <RouterLink
         :to="deckLink"

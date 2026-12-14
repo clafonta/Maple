@@ -427,3 +427,89 @@ def test_no_choices_without_an_answer(deck):
         add(base, f, b)
     note = notes._note_item("user-1", ws, d, target["id"])
     assert study.choices("user-1", ws, d, note, 0) is None
+
+
+# ------------------------------------------------------------------ undo
+
+
+def card_item(ws, d, note_id, template=0):
+    key = notes.card_key(ws, d, note_id, template)
+    return notes.cards_table().get_item(Key={"ownerId": "user-1", "cardKey": key})["Item"]
+
+
+def test_undo_a_new_cards_first_review(deck, monkeypatch):
+    base, ws, d = deck
+    monkeypatch.setattr(study, "NEW_PER_DAY", 1)
+    first = add(base, "uno", "one")
+    add(base, "dos", "two")
+    before = card_item(ws, d, first["id"])
+    card_id = f"{first['id']}-0"
+
+    after = study.review("user-1", ws, d, card_id, {"rating": 4, "tz": "UTC"}, NOW)
+    assert after["card"] is None  # Easy graduated it, and today's one new card is used
+
+    state = study.undo("user-1", ws, d, card_id, {"tz": "UTC"}, NOW + timedelta(seconds=5))
+    assert state["card"]["id"] == card_id and state["card"]["status"] == "new"
+    assert state["counts"]["new"] == 1  # the day's new card is given back
+    restored = card_item(ws, d, first["id"])
+    for field in ("fsrs", "newKey", "newOrder", "reps", "lapses"):
+        assert restored[field] == before[field]
+    assert "due" not in restored and "dueKey" not in restored
+    assert boto3.resource("dynamodb").Table("reviews").scan()["Count"] == 0
+
+
+def test_undo_a_review_restores_the_schedule(deck):
+    base, ws, d = deck
+    note = add(base)
+    card_id = f"{note['id']}-0"
+    study.review("user-1", ws, d, card_id, {"rating": 3}, NOW)
+    mid = card_item(ws, d, note["id"])
+    later = NOW + timedelta(minutes=11)
+    study.review("user-1", ws, d, card_id, {"rating": 1}, later)
+
+    state = study.undo("user-1", ws, d, card_id, {}, later)
+    assert state["card"]["id"] == card_id
+    restored = card_item(ws, d, note["id"])
+    for field in ("fsrs", "due", "lastReview", "reps", "lapses"):
+        assert restored[field] == mid[field]
+    assert boto3.resource("dynamodb").Table("reviews").scan()["Count"] == 1
+
+    # Undo again takes back the first review too.
+    study.undo("user-1", ws, d, card_id, {}, later)
+    assert card_item(ws, d, note["id"]).get("reps") == 0
+
+
+def test_undo_is_refused_when_unavailable(deck):
+    base, *_ = deck
+    note = add(base)
+    card_id = f"{note['id']}-0"
+    path = f"{base}/cards/{card_id}/undo"
+    assert call("POST", path, {}) == (409, {"error": "undo_unavailable"})  # never reviewed
+    call("POST", f"{base}/cards/{card_id}/review", {"rating": 3})
+    assert call("POST", path, {}, sub="user-2")[0] == 404
+    status, body = call("POST", path, {})
+    assert status == 200 and body["card"]["id"] == card_id
+
+    # A review logged before undo existed has no saved state to go back to.
+    call("POST", f"{base}/cards/{card_id}/review", {"rating": 3})
+    tbl = boto3.resource("dynamodb").Table("reviews")
+    log = tbl.scan()["Items"][0]
+    tbl.update_item(
+        Key={"ownerId": "user-1", "logKey": log["logKey"]}, UpdateExpression="REMOVE fsrsBefore"
+    )
+    assert call("POST", path, {}) == (409, {"error": "undo_unavailable"})
+
+
+def test_undo_refused_if_the_card_changed_since(deck):
+    base, ws, d = deck
+    note = add(base)
+    card_id = f"{note['id']}-0"
+    study.review("user-1", ws, d, card_id, {"rating": 3}, NOW)
+    notes.cards_table().update_item(
+        Key={"ownerId": "user-1", "cardKey": notes.card_key(ws, d, note["id"], 0)},
+        UpdateExpression="SET fsrs = :x",
+        ExpressionAttributeValues={":x": card_item(ws, d, note["id"])["fsrs"].replace("1", "2", 1)},
+    )
+    with pytest.raises(Exception) as exc:
+        study.undo("user-1", ws, d, card_id, {}, NOW)
+    assert getattr(exc.value, "code", None) == "undo_unavailable"

@@ -206,6 +206,12 @@ def review_card(event: Event, workspace_id: str, deck_id: str, card_id: str) -> 
     return json_response(200, state)
 
 
+def undo_review(event: Event, workspace_id: str, deck_id: str, card_id: str) -> Response:
+    owner = user_id(event)
+    state = study.undo(owner, workspace_id, deck_id, card_id, json_body(event))
+    return json_response(200, state)
+
+
 ROUTES: dict[tuple[str, str], Route] = {
     ("GET", "/health"): health,
     ("POST", "/auth/start"): auth_start,
@@ -245,6 +251,7 @@ PATTERN_ROUTES += [
     ("DELETE", re.compile(_DECK + r"/notes/(?P<note_id>[^/]+)$"), delete_note),
     ("GET", re.compile(_DECK + r"/study$"), get_study),
     ("POST", re.compile(_DECK + r"/cards/(?P<card_id>[^/]+)/review$"), review_card),
+    ("POST", re.compile(_DECK + r"/cards/(?P<card_id>[^/]+)/undo$"), undo_review),
 ]
 
 

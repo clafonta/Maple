@@ -221,3 +221,17 @@ def count_new_started(owner_id: str, workspace_id: str, deck_id: str, today: str
             UpdateExpression="SET newDay = :today, newDone = :one",
             ExpressionAttributeValues={":one": 1, ":today": today},
         )
+
+
+def uncount_new_started(owner_id: str, workspace_id: str, deck_id: str, day: str, tbl=None):
+    """Undo of a new card's first review: give back one of that day's new cards."""
+    try:
+        (tbl or table()).update_item(
+            Key={"ownerId": owner_id, "deckKey": deck_key(workspace_id, deck_id)},
+            UpdateExpression="ADD newDone :minus",
+            ConditionExpression="newDay = :day AND newDone > :zero",
+            ExpressionAttributeValues={":minus": -1, ":day": day, ":zero": 0},
+        )
+    except ClientError as err:
+        if err.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise

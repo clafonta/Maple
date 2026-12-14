@@ -228,6 +228,14 @@ Resources:
             Method: POST
             Auth:
               Authorizer: CognitoJwt
+        UndoReview:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /workspaces/{workspaceId}/decks/{deckId}/cards/{cardId}/undo
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwt
         Any:
           Type: HttpApi
           Properties:

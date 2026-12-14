@@ -372,6 +372,22 @@ export function deleteNote(
   )
 }
 
+/** Take back a card's latest rating; returns the study state with that card next. */
+export function undoReview(
+  accessToken: string,
+  workspaceId: string,
+  deckId: string,
+  cardId: string,
+  tz: string,
+  fetchImpl: typeof fetch = fetch,
+) {
+  return request<StudyState>(
+    `${decksPath(workspaceId, deckId)}/cards/${encodeURIComponent(cardId)}/undo`,
+    jsonWithToken(accessToken, 'POST', { tz }),
+    fetchImpl,
+  )
+}
+
 export type DuplicateMode = 'update' | 'skip' | 'add'
 
 export interface ImportRow {
@@ -447,6 +463,7 @@ const MESSAGES: Record<string, string> = {
   card_not_found: "That card doesn't exist anymore.",
   card_changed: 'This card was just reviewed somewhere else. Loading the next one.',
   invalid_rating: 'Choose Again, Hard, Good or Easy.',
+  undo_unavailable: "That rating can't be undone anymore.",
   invalid_deck_name: 'Give the deck a name of up to 100 characters.',
   invalid_description: 'Keep the description to 280 characters.',
   deck_name_taken: 'This workspace already has a deck with that name.',

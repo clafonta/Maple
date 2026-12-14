@@ -114,8 +114,15 @@ def choices(
 
 
 def study_state(
-    owner_id: str, workspace_id: str, deck_id: str, tz_name: str | None, now: datetime | None = None
+    owner_id: str,
+    workspace_id: str,
+    deck_id: str,
+    tz_name: str | None,
+    now: datetime | None = None,
+    first: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    """The counts left and the next card. `first` (a card item) is shown next whatever the
+    queue order: after an undo, the card that was undone comes back."""
     now = now or datetime.now(UTC)
     deck = decks.deck_item(owner_id, workspace_id, deck_id)
     partition = notes.deck_partition(owner_id, workspace_id, deck_id)
@@ -149,6 +156,13 @@ def study_state(
         "learning": len(learning_now) + len(learning_ahead),
         "review": len(review_now),
     }
+    if first is not None:
+        if not any(i["cardKey"] == first["cardKey"] for i in queue):
+            status = notes.card_status(first)
+            counts[
+                "new" if status == "new" else "review" if status == "review" else "learning"
+            ] += 1
+        queue = [first] + [i for i in queue if i["cardKey"] != first["cardKey"]]
 
     next_card = None
     if queue:
@@ -239,6 +253,13 @@ def review(
             "rating": rating_value,
             "reviewedAt": utc_iso(now),
             **({"durationMs": duration} if duration is not None else {}),
+            # Everything undo needs to put the card back as it was.
+            "fsrsBefore": item["fsrs"],
+            "fsrsAfter": json.dumps(after.to_dict()),
+            "lapsed": before.state == State.Review and rating_value == 1,
+            **({"newOrder": item["newOrder"]} if was_new and "newOrder" in item else {}),
+            **({"lastReviewBefore": item["lastReview"]} if "lastReview" in item else {}),
+            **({"newDay": local_today(tz_name, now)} if was_new else {}),
             "stateBefore": int(before.state),
             "stateAfter": int(after.state),
             "dueAfter": utc_iso(after.due),
@@ -249,3 +270,79 @@ def review(
         decks.count_new_started(owner_id, workspace_id, deck_id, local_today(tz_name, now))
 
     return study_state(owner_id, workspace_id, deck_id, tz_name, now)
+
+
+def undo(
+    owner_id: str,
+    workspace_id: str,
+    deck_id: str,
+    card_id: str,
+    body: dict[str, Any],
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Take back a card's latest review: restore its schedule, delete the log entry, and
+    return the study state with that card next. Refused (409 undo_unavailable) when the
+    card changed since, or when the review predates undo support."""
+    now = now or datetime.now(UTC)
+    tz_name = body.get("tz") if isinstance(body.get("tz"), str) else None
+    decks.deck_item(owner_id, workspace_id, deck_id)
+    note_id, template = notes.parse_card_id(card_id)
+    key = notes.card_key(workspace_id, deck_id, note_id, template)
+
+    res = notes.reviews_table().query(
+        KeyConditionExpression=Key("ownerId").eq(owner_id) & Key("logKey").begins_with(key + "#"),
+        ScanIndexForward=False,
+        Limit=1,
+    )
+    logs = res.get("Items", [])
+    if not logs or "fsrsBefore" not in logs[0]:
+        raise ApiError("undo_unavailable", 409)
+    log = logs[0]
+
+    before = Card.from_dict(json.loads(log["fsrsBefore"]))
+    was_new = before.last_review is None
+    values: dict[str, Any] = {
+        ":before": log["fsrsBefore"],
+        ":after": log["fsrsAfter"],
+        ":one": 1,
+    }
+    sets = ["fsrs = :before"]
+    removes: list[str] = []
+    adds = ["reps :minus"]
+    values[":minus"] = -1
+    if log.get("lapsed"):
+        adds.append("lapses :minus")
+    if was_new:
+        # Back to a new card: out of the due index, into the new-card index.
+        removes += ["dueKey", "due", "lastReview"]
+        sets += ["newKey = :nk", "newOrder = :no"]
+        values[":nk"] = notes.deck_partition(owner_id, workspace_id, deck_id)
+        values[":no"] = log.get("newOrder") or f"{template}#{notes.order_stamp()}#{note_id}"
+    else:
+        sets.append("due = :due")
+        values[":due"] = utc_iso(before.due)
+        if "lastReviewBefore" in log:
+            sets.append("lastReview = :lr")
+            values[":lr"] = log["lastReviewBefore"]
+    expr = "SET " + ", ".join(sets) + " ADD " + ", ".join(adds)
+    if removes:
+        expr += " REMOVE " + ", ".join(removes)
+    values.pop(":one")
+    try:
+        res = notes.cards_table().update_item(
+            Key={"ownerId": owner_id, "cardKey": key},
+            UpdateExpression=expr,
+            # Only if nothing has happened to the card since that review.
+            ConditionExpression="fsrs = :after",
+            ExpressionAttributeValues=values,
+            ReturnValues="ALL_NEW",
+        )
+    except ClientError as err:
+        if err.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            raise ApiError("undo_unavailable", 409) from err
+        raise
+
+    notes.reviews_table().delete_item(Key={"ownerId": owner_id, "logKey": log["logKey"]})
+    if was_new and log.get("newDay"):
+        decks.uncount_new_started(owner_id, workspace_id, deck_id, log["newDay"])
+    return study_state(owner_id, workspace_id, deck_id, tz_name, now, first=res["Attributes"])
