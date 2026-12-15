@@ -4,10 +4,12 @@
 //   Choose - pick from four answers (decks with enough different answers)
 //   Flip   - reveal the answer and rate yourself, as in Anki
 // The server picks the next card and runs FSRS; each rating returns the next state.
+// Full screen and phone-first: the card fills the middle and turns over to show the
+// answer; everything to tap is in the bottom bar, within reach of a thumb.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, Check, LoaderCircle, PartyPopper, Undo2, X } from '@lucide/vue'
-import CardFace from '@/components/CardFace.vue'
+import { LoaderCircle, PartyPopper, RotateCcw, Undo2, X } from '@lucide/vue'
+import FlashCard from '@/components/FlashCard.vue'
 import {
   ApiError,
   errorMessage,
@@ -21,7 +23,7 @@ import {
 } from '@/lib/api'
 import { authed } from '@/lib/auth'
 import { checkAnswer, diffAnswer, normalize, typedRating, type DiffPart } from '@/lib/answer'
-import { cardFaces, choiceRating, intervalLabel } from '@/lib/cards'
+import { cardFaces, choiceRating, intervalLabel, type TextPart } from '@/lib/cards'
 
 const props = defineProps<{ id: string; deckId: string }>()
 const route = useRoute()
@@ -48,6 +50,7 @@ const notFound = ref(false)
 const error = ref('')
 const mode = ref<Mode>(storedMode())
 const revealed = ref(false)
+const peeking = ref(false) // answer shown, but the card is turned back to the question
 const rating = ref<Rating | null>(null) // the rating being saved
 const reviewedCount = ref(0)
 const choosingRating = ref(false) // Type/Choose: the user overrides Mochi's rating
@@ -81,6 +84,47 @@ const cardMode = computed<Mode>(() => {
 })
 const answered = computed(() => autoRating.value !== null)
 
+/** The card shows its back once the answer is revealed, unless turned back to peek. */
+const flipped = computed(() => revealed.value && !peeking.value)
+
+function reveal() {
+  revealed.value = true
+  peeking.value = false
+}
+
+/** Tapping the card: in Flip mode it reveals the answer; once revealed, it turns over and back. */
+function tapCard() {
+  if (revealed.value) peeking.value = !peeking.value
+  else if (cardMode.value === 'flip' || choosingRating.value) reveal()
+}
+const cardTappable = computed(
+  () => revealed.value || cardMode.value === 'flip' || choosingRating.value,
+)
+
+/** Smaller text for longer cards, so they fit a phone screen without scrolling. */
+function textSize(parts: TextPart[] | string, big = true): string {
+  const n = typeof parts === 'string' ? parts.length : parts.reduce((a, p) => a + p.text.length, 0)
+  if (n > 220) return 'text-lg leading-relaxed'
+  if (n > 90) return big ? 'text-xl leading-relaxed sm:text-2xl' : 'text-lg leading-relaxed'
+  return big ? 'text-3xl leading-snug sm:text-4xl' : 'text-2xl leading-snug sm:text-3xl'
+}
+
+const MARK: Record<NonNullable<TextPart['mark']>, string> = {
+  blank:
+    'rounded-lg bg-butter-100 px-1.5 font-semibold text-butter-800 dark:bg-butter-400/15 dark:text-butter-200',
+  reveal:
+    'rounded-lg bg-sky-100 px-1.5 font-semibold text-sky-800 dark:bg-sky-400/15 dark:text-sky-200',
+}
+
+/** Progress through what's left today (learning cards can come back, so it's approximate). */
+const progress = computed(() => {
+  const c = state.value?.counts
+  if (!c) return 0
+  const left = c.new + c.learning + c.review
+  const total = reviewedCount.value + left
+  return total ? reviewedCount.value / total : 1
+})
+
 async function focusForCard() {
   await nextTick()
   if (cardMode.value === 'type' && !answered.value) answerField.value?.focus()
@@ -89,6 +133,7 @@ async function focusForCard() {
 function show(next: StudyState) {
   state.value = next
   revealed.value = false
+  peeking.value = false
   choosingRating.value = false
   typed.value = ''
   typedResult.value = null
@@ -130,7 +175,9 @@ async function load() {
 
 async function afterAnswer(r: Rating) {
   autoRating.value = r
-  revealed.value = true
+  reveal()
+  // Close the phone keyboard so the answer has the screen.
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
   await nextTick()
   continueButton.value?.focus()
 }
@@ -187,7 +234,7 @@ function choiceClass(index: number): string {
 
 const RATING_NAMES: Record<Rating, string> = { 1: 'Again', 2: 'Hard', 3: 'Good', 4: 'Easy' }
 
-const verdict = computed(() => {
+const verdict = computed<{ tone: 'good' | 'close' | 'bad'; text: string } | null>(() => {
   if (cardMode.value === 'type' && typedResult.value) {
     const v = typedResult.value.verdict
     if (v === 'correct')
@@ -204,9 +251,9 @@ const verdict = computed(() => {
 })
 
 const TONE_CLASS: Record<string, string> = {
-  good: 'text-emerald-700 dark:text-emerald-400',
-  close: 'text-amber-700 dark:text-amber-400',
-  bad: 'text-rose-700 dark:text-rose-400',
+  good: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-400/15 dark:text-emerald-200',
+  close: 'bg-amber-100 text-amber-800 dark:bg-amber-400/15 dark:text-amber-200',
+  bad: 'bg-rose-100 text-rose-800 dark:bg-rose-400/15 dark:text-rose-200',
 }
 
 async function rate(r: Rating) {
@@ -261,7 +308,7 @@ const BUTTONS: { rating: Rating; label: string; key: string; cls: string }[] = [
     rating: 1,
     label: 'Again',
     key: '1',
-    cls: 'border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200 dark:hover:bg-rose-950/70',
+    cls: 'border-rose-200 bg-rose-50 text-rose-800 active:bg-rose-100 hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200 dark:hover:bg-rose-950/70',
   },
   {
     rating: 2,
@@ -320,7 +367,7 @@ function onKey(e: KeyboardEvent) {
   }
   if (cardMode.value === 'flip' && !revealed.value && space) {
     e.preventDefault()
-    revealed.value = true
+    reveal()
   } else if (cardMode.value === 'choose' && !answered.value) {
     const n = Number(e.key)
     if (Number.isInteger(n) && n >= 1 && n <= (choices.value?.length ?? 0)) {
@@ -347,59 +394,78 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
 </script>
 
 <template>
-  <div class="mx-auto max-w-2xl pt-6">
-    <div class="flex items-center justify-between gap-4">
+  <div
+    class="mx-auto flex h-dvh w-full max-w-xl flex-col overscroll-none px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]"
+  >
+    <!-- Top bar: close, cards left, undo -->
+    <header class="flex h-12 shrink-0 items-center gap-2">
       <RouterLink
         :to="deckLink"
-        class="inline-flex min-w-0 items-center gap-1 text-sm text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-100"
+        class="-ml-2 flex size-10 items-center justify-center rounded-full text-stone-500 transition hover:bg-butter-100 hover:text-stone-900 dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-100"
+        :aria-label="`Stop studying, back to ${deck?.name ?? 'the deck'}`"
       >
-        <ArrowLeft class="size-4 shrink-0" aria-hidden="true" />
-        <span class="truncate">{{ deck?.name ?? 'Back to deck' }}</span>
+        <X class="size-6" aria-hidden="true" />
       </RouterLink>
-      <div class="flex shrink-0 items-center gap-4">
-        <button
-          v-if="undoStack.length"
-          type="button"
-          :disabled="undoing || rating !== null"
-          class="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm text-stone-500 transition hover:bg-butter-100 hover:text-stone-800 disabled:opacity-50 dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-100"
-          title="Undo the last rating (Z)"
-          aria-keyshortcuts="Z"
-          @click="undo"
-        >
-          <LoaderCircle v-if="undoing" class="size-4 animate-spin" aria-hidden="true" />
-          <Undo2 v-else class="size-4" aria-hidden="true" />
-          Undo
-        </button>
+      <div class="min-w-0 flex-1 text-center">
+        <p class="truncate text-sm font-semibold text-stone-700 dark:text-stone-200">
+          {{ deck?.name }}
+        </p>
         <p
           v-if="state && card"
-          class="flex shrink-0 gap-3 text-sm tabular-nums"
+          class="flex justify-center gap-2.5 text-xs font-medium tabular-nums"
           aria-label="Cards left"
         >
-          <span class="text-sky-600 dark:text-sky-400" title="New">{{ state.counts.new }}</span>
-          <span class="text-rose-600 dark:text-rose-400" title="Learning">{{
-            state.counts.learning
-          }}</span>
-          <span class="text-emerald-600 dark:text-emerald-400" title="To review">{{
-            state.counts.review
-          }}</span>
+          <span class="text-sky-600 dark:text-sky-400" title="New">{{ state.counts.new }} new</span>
+          <span class="text-rose-600 dark:text-rose-400" title="Learning">
+            {{ state.counts.learning }} learning
+          </span>
+          <span class="text-emerald-600 dark:text-emerald-400" title="To review">
+            {{ state.counts.review }} review
+          </span>
         </p>
       </div>
+      <button
+        type="button"
+        :disabled="!undoStack.length || undoing || rating !== null"
+        class="-mr-2 flex size-10 items-center justify-center rounded-full text-stone-500 transition hover:bg-butter-100 hover:text-stone-900 disabled:invisible dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-100"
+        title="Undo the last rating (Z)"
+        aria-label="Undo the last rating"
+        aria-keyshortcuts="Z"
+        @click="undo"
+      >
+        <LoaderCircle v-if="undoing" class="size-5 animate-spin" aria-hidden="true" />
+        <Undo2 v-else class="size-5" aria-hidden="true" />
+      </button>
+    </header>
+    <div
+      class="h-1 shrink-0 overflow-hidden rounded-full bg-butter-100 dark:bg-stone-800"
+      role="progressbar"
+      :aria-valuenow="Math.round(progress * 100)"
+      aria-valuemin="0"
+      aria-valuemax="100"
+      aria-label="Progress today"
+    >
+      <div
+        class="h-full rounded-full bg-butter-400 transition-[width] duration-500 dark:bg-butter-300"
+        :style="{ width: `${progress * 100}%` }"
+      />
     </div>
 
-    <div v-if="loading" class="mt-24 flex justify-center">
-      <LoaderCircle class="size-6 animate-spin text-butter-600" aria-label="Loading" />
+    <div v-if="loading" class="flex flex-1 items-center justify-center">
+      <LoaderCircle class="size-7 animate-spin text-butter-600" aria-label="Loading" />
     </div>
 
-    <div v-else-if="notFound" class="py-16 text-center">
+    <div v-else-if="notFound" class="flex flex-1 flex-col items-center justify-center text-center">
       <h1 class="text-xl font-semibold">Deck not found</h1>
     </div>
 
     <template v-else-if="card && faces">
       <h1 class="sr-only">Studying {{ deck?.name }}</h1>
 
-      <div class="mt-5 flex justify-center">
+      <!-- How to answer -->
+      <div class="mt-3 flex shrink-0 justify-center">
         <div
-          class="inline-flex rounded-xl border border-stone-200 bg-white p-1 text-sm dark:border-stone-700 dark:bg-stone-900"
+          class="inline-flex rounded-full border border-stone-200 bg-white p-0.5 text-xs dark:border-stone-700 dark:bg-stone-900"
           role="radiogroup"
           aria-label="How to answer"
         >
@@ -411,11 +477,11 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
             :aria-checked="mode === m.value"
             :title="m.hint"
             :disabled="(answered || revealed) && mode !== m.value"
-            class="rounded-lg px-3 py-1 font-medium transition disabled:opacity-40"
+            class="rounded-full px-3.5 py-1.5 font-semibold transition disabled:opacity-40"
             :class="
               mode === m.value
                 ? 'bg-butter-200 text-butter-950 dark:bg-butter-300'
-                : 'text-stone-600 hover:text-stone-900 dark:text-stone-400 dark:hover:text-stone-100'
+                : 'text-stone-500 hover:text-stone-900 dark:text-stone-400 dark:hover:text-stone-100'
             "
             @click="setMode(m.value)"
           >
@@ -425,210 +491,337 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
       </div>
       <p
         v-if="mode !== cardMode"
-        class="mt-2 text-center text-xs text-stone-500 dark:text-stone-400"
+        class="mt-1.5 shrink-0 text-center text-xs text-stone-500 dark:text-stone-400"
       >
         {{
           cardMode === 'flip'
-            ? 'This card has no answer to check, so it’s studied by flipping.'
-            : 'This deck needs at least four different answers for choices, so type this one.'
+            ? 'No answer to check on this card, so flip it.'
+            : 'Choices need four different answers in the deck, so type this one.'
         }}
       </p>
 
-      <div class="mt-4" aria-live="polite">
-        <CardFace
-          :question="faces.question"
-          :answer="faces.answer"
-          :cloze="faces.cloze"
-          :extra="faces.extra"
-          :revealed="(revealed && cardMode !== 'choose') || choosingRating"
-        />
-      </div>
-
-      <p
-        v-if="error"
-        class="mt-4 text-center text-sm text-rose-600 dark:text-rose-400"
-        role="alert"
-      >
-        {{ error }}
-      </p>
-
-      <!-- Type the answer -->
-      <form
-        v-if="cardMode === 'type' && !choosingRating"
-        class="mt-6"
-        novalidate
-        @submit.prevent="submitTyped"
-      >
-        <label for="typed-answer" class="sr-only">Your answer</label>
-        <div class="flex gap-2">
-          <input
-            id="typed-answer"
-            ref="answerField"
-            v-model="typed"
-            type="text"
-            autocomplete="off"
-            autocapitalize="none"
-            autocorrect="off"
-            spellcheck="false"
-            enterkeyhint="done"
-            :readonly="answered"
-            placeholder="Type the answer"
-            class="min-w-0 flex-1 rounded-2xl border bg-white px-4 py-3.5 text-lg text-stone-900 outline-none transition placeholder:text-stone-400 focus:ring-4 dark:bg-stone-900 dark:text-stone-100 dark:placeholder:text-stone-500"
-            :class="
-              !typedResult
-                ? 'border-stone-200 focus:border-butter-500 focus:ring-butter-200 dark:border-stone-700 dark:focus:border-butter-400 dark:focus:ring-butter-400/20'
-                : typedResult.verdict === 'correct'
-                  ? 'border-emerald-300 bg-emerald-50 focus:ring-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/40 dark:focus:ring-emerald-900/40'
-                  : typedResult.verdict === 'close'
-                    ? 'border-amber-300 bg-amber-50 focus:ring-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:focus:ring-amber-900/40'
-                    : 'border-rose-300 bg-rose-50 focus:ring-rose-100 dark:border-rose-800 dark:bg-rose-950/40 dark:focus:ring-rose-900/40'
-            "
-          />
-          <button
-            v-if="!answered"
-            type="submit"
-            class="rounded-2xl bg-butter-400 px-5 text-lg font-semibold text-butter-950 shadow-sm transition hover:bg-butter-300 dark:bg-butter-300 dark:hover:bg-butter-200"
-          >
-            Check
-          </button>
-        </div>
-        <p v-if="!answered" class="mt-2 text-center">
-          <button
-            type="button"
-            class="text-sm text-stone-500 underline-offset-4 hover:text-stone-800 hover:underline dark:text-stone-400 dark:hover:text-stone-100"
-            @click="submitTyped"
-          >
-            I don’t know
-          </button>
-        </p>
-        <p
-          v-if="typedResult?.diff.length"
-          class="mt-3 text-center text-lg break-words whitespace-pre-wrap"
-          aria-label="Differences from the answer"
+      <!-- The card -->
+      <div class="flex min-h-0 flex-1 flex-col justify-center py-4" aria-live="polite">
+        <Transition
+          mode="out-in"
+          enter-active-class="transition duration-300 ease-out motion-reduce:transition-none"
+          enter-from-class="translate-y-6 scale-95 opacity-0"
+          leave-active-class="transition duration-200 ease-in motion-reduce:transition-none"
+          leave-to-class="-translate-y-4 scale-95 opacity-0"
         >
-          <span v-for="(part, i) in typedResult.diff" :key="i" :class="DIFF_CLASS[part.kind]">{{
-            part.text
-          }}</span>
-        </p>
-      </form>
-
-      <!-- Choose from four -->
-      <ol
-        v-if="cardMode === 'choose' && !choosingRating"
-        class="mt-6 grid gap-2.5 sm:grid-cols-2"
-        aria-label="Choose the answer"
-      >
-        <li v-for="(choice, i) in choices" :key="i">
-          <button
-            type="button"
-            :disabled="answered"
-            class="flex h-full w-full items-start gap-3 rounded-2xl border px-4 py-3.5 text-left transition disabled:cursor-default"
-            :class="choiceClass(i)"
-            :aria-keyshortcuts="String(i + 1)"
-            @click="pick(i)"
-          >
-            <span
-              class="flex size-6 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-xs font-semibold text-stone-500 dark:bg-stone-800 dark:text-stone-400"
-              aria-hidden="true"
+          <div :key="card.id" class="h-full max-h-[34rem] min-h-64">
+            <FlashCard
+              :flipped="flipped"
+              :tappable="cardTappable"
+              :label="revealed ? 'Turn the card over' : 'Show the answer'"
+              @flip="tapCard"
             >
-              <Check
-                v-if="answered && choice === faces.answerText"
-                class="size-4 text-emerald-600"
-              />
-              <X v-else-if="picked === i" class="size-4 text-rose-600" />
-              <template v-else>{{ i + 1 }}</template>
-            </span>
-            <span class="min-w-0 break-words whitespace-pre-line">{{ choice }}</span>
-          </button>
-        </li>
-      </ol>
+              <template #front>
+                <div
+                  class="flex items-center justify-between px-5 pt-4 text-xs font-semibold tracking-wide text-butter-700 uppercase dark:text-butter-300"
+                >
+                  <span>Question</span>
+                  <span v-if="card.status !== 'new'" class="font-medium text-stone-400 normal-case">
+                    {{ card.status === 'review' ? 'Review' : 'Learning' }}
+                  </span>
+                  <span v-else class="font-medium text-sky-600 normal-case dark:text-sky-400"
+                    >New</span
+                  >
+                </div>
+                <div class="flex min-h-0 flex-1 overflow-y-auto px-6 py-4">
+                  <p
+                    class="m-auto text-center font-medium break-words whitespace-pre-wrap text-stone-900 dark:text-stone-50"
+                    :class="textSize(faces.question)"
+                  >
+                    <template v-if="faces.question.length">
+                      <span
+                        v-for="(part, i) in faces.question"
+                        :key="i"
+                        :class="part.mark ? MARK[part.mark] : ''"
+                        >{{ part.text }}</span
+                      >
+                    </template>
+                    <span v-else class="text-stone-300 dark:text-stone-600">(empty)</span>
+                  </p>
+                </div>
+                <p
+                  v-if="cardTappable && !revealed"
+                  class="flex items-center justify-center gap-1.5 pb-4 text-xs text-stone-400 dark:text-stone-500"
+                >
+                  <RotateCcw class="size-3.5" aria-hidden="true" /> Tap to flip
+                </p>
+                <p
+                  v-else-if="revealed"
+                  class="flex items-center justify-center gap-1.5 pb-4 text-xs text-stone-400 dark:text-stone-500"
+                >
+                  <RotateCcw class="size-3.5" aria-hidden="true" /> Tap to see the answer
+                </p>
+              </template>
 
-      <!-- Result of a typed or chosen answer -->
-      <div v-if="answered && !choosingRating" class="mt-5">
-        <p
-          v-if="verdict"
-          class="text-center font-medium"
-          :class="TONE_CLASS[verdict.tone]"
-          role="status"
-        >
-          {{ verdict.text }}
-          <span class="font-normal text-stone-500 dark:text-stone-400">
-            {{ RATING_NAMES[autoRating!] }} · see it again in
-            {{ intervalLabel(state!.now, card.intervals[String(autoRating)]!) }}
-          </span>
-        </p>
-        <button
-          ref="continueButton"
-          type="button"
-          :disabled="rating !== null"
-          class="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-butter-400 px-4 py-3.5 text-lg font-semibold text-butter-950 shadow-sm transition hover:bg-butter-300 focus-visible:ring-4 focus-visible:ring-butter-200 focus-visible:outline-none disabled:opacity-60 dark:bg-butter-300 dark:hover:bg-butter-200 dark:focus-visible:ring-butter-400/30"
-          @click="rate(autoRating!)"
-        >
-          <LoaderCircle v-if="rating !== null" class="size-5 animate-spin" aria-label="Saving" />
-          <template v-else>
-            Continue
-            <span class="hidden text-sm font-normal opacity-60 sm:inline">Enter</span>
-          </template>
-        </button>
-        <p class="mt-3 text-center">
-          <button
-            type="button"
-            class="text-sm text-stone-500 underline-offset-4 hover:text-stone-800 hover:underline dark:text-stone-400 dark:hover:text-stone-100"
-            @click="choosingRating = true"
-          >
-            {{ verdict?.tone === 'good' ? 'Guessed it? Rate it yourself' : 'Rate it yourself' }}
-          </button>
-        </p>
+              <template #back>
+                <div class="flex items-center justify-between gap-3 px-5 pt-4">
+                  <span
+                    class="text-xs font-semibold tracking-wide text-sky-700 uppercase dark:text-sky-300"
+                  >
+                    Answer
+                  </span>
+                  <span
+                    v-if="verdict && !choosingRating"
+                    class="rounded-full px-2.5 py-0.5 text-xs font-semibold"
+                    :class="TONE_CLASS[verdict.tone]"
+                    role="status"
+                  >
+                    {{ verdict.text }}
+                  </span>
+                </div>
+                <div class="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 py-4 text-center">
+                  <div class="m-auto w-full">
+                    <!-- Cloze: the full text, the hidden words highlighted -->
+                    <template v-if="faces.cloze">
+                      <p
+                        class="font-medium break-words whitespace-pre-wrap text-stone-900 dark:text-stone-50"
+                        :class="textSize(faces.answer)"
+                      >
+                        <span
+                          v-for="(part, i) in faces.answer"
+                          :key="i"
+                          :class="part.mark ? MARK[part.mark] : ''"
+                          >{{ part.text }}</span
+                        >
+                      </p>
+                      <p
+                        v-if="faces.extra"
+                        class="mt-5 border-t border-stone-100 pt-4 text-base break-words whitespace-pre-wrap text-stone-600 dark:border-stone-800 dark:text-stone-300"
+                      >
+                        {{ faces.extra }}
+                      </p>
+                    </template>
+                    <!-- Front/back: the question small, the answer large -->
+                    <template v-else>
+                      <p
+                        class="text-base break-words whitespace-pre-wrap text-stone-500 dark:text-stone-400"
+                      >
+                        <span v-for="(part, i) in faces.question" :key="i">{{ part.text }}</span>
+                      </p>
+                      <div class="mx-auto my-4 h-px w-16 bg-sky-200 dark:bg-sky-900" />
+                      <p
+                        class="font-semibold break-words whitespace-pre-wrap text-stone-900 dark:text-stone-50"
+                        :class="textSize(faces.answer)"
+                      >
+                        <template v-if="faces.answer.length">
+                          <span v-for="(part, i) in faces.answer" :key="i">{{ part.text }}</span>
+                        </template>
+                        <span v-else class="text-stone-300 dark:text-stone-600">(empty)</span>
+                      </p>
+                    </template>
+
+                    <!-- What was typed or picked, when it wasn't right -->
+                    <div
+                      v-if="cardMode === 'type' && typedResult?.diff.length"
+                      class="mt-5 rounded-2xl bg-stone-50 px-4 py-3 dark:bg-stone-800/60"
+                    >
+                      <p class="text-xs font-medium text-stone-500 dark:text-stone-400">
+                        You typed
+                      </p>
+                      <p
+                        class="mt-1 text-lg break-words whitespace-pre-wrap"
+                        aria-label="Differences from the answer"
+                      >
+                        <span
+                          v-for="(part, i) in typedResult.diff"
+                          :key="i"
+                          :class="DIFF_CLASS[part.kind]"
+                          >{{ part.text }}</span
+                        >
+                      </p>
+                    </div>
+                    <div
+                      v-else-if="cardMode === 'choose' && picked !== null && !pickedCorrect"
+                      class="mt-5 rounded-2xl bg-stone-50 px-4 py-3 dark:bg-stone-800/60"
+                    >
+                      <p class="text-xs font-medium text-stone-500 dark:text-stone-400">
+                        You picked
+                      </p>
+                      <p
+                        class="mt-1 text-base break-words whitespace-pre-line text-rose-700 line-through dark:text-rose-300"
+                      >
+                        {{ choices?.[picked] }}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+                <p
+                  class="flex items-center justify-center gap-1.5 pb-4 text-xs text-stone-400 dark:text-stone-500"
+                >
+                  <RotateCcw class="size-3.5" aria-hidden="true" /> Tap to see the question
+                </p>
+              </template>
+            </FlashCard>
+          </div>
+        </Transition>
       </div>
 
-      <!-- Flip: show answer, then rate yourself -->
-      <div v-if="cardMode === 'flip' || choosingRating" class="mt-6">
-        <button
-          v-if="!revealed"
-          type="button"
-          class="w-full rounded-2xl bg-butter-400 px-4 py-3.5 text-lg font-semibold text-butter-950 shadow-sm transition hover:bg-butter-300 dark:bg-butter-300 dark:hover:bg-butter-200"
-          @click="revealed = true"
+      <!-- Bottom bar: everything to tap -->
+      <div class="shrink-0">
+        <p
+          v-if="error"
+          class="mb-3 text-center text-sm text-rose-600 dark:text-rose-400"
+          role="alert"
         >
-          Show answer
-          <span class="ml-1 hidden text-sm font-normal opacity-60 sm:inline">Space</span>
-        </button>
-        <div v-else class="grid grid-cols-4 gap-2 sm:gap-3">
+          {{ error }}
+        </p>
+
+        <!-- Type the answer -->
+        <form
+          v-if="cardMode === 'type' && !choosingRating && !answered"
+          novalidate
+          @submit.prevent="submitTyped"
+        >
+          <label for="typed-answer" class="sr-only">Your answer</label>
+          <div class="flex gap-2">
+            <input
+              id="typed-answer"
+              ref="answerField"
+              v-model="typed"
+              type="text"
+              autocomplete="off"
+              autocapitalize="none"
+              autocorrect="off"
+              spellcheck="false"
+              enterkeyhint="done"
+              placeholder="Type the answer"
+              class="min-w-0 flex-1 rounded-2xl border border-stone-200 bg-white px-4 py-3.5 text-lg text-stone-900 outline-none transition placeholder:text-stone-400 focus:border-butter-500 focus:ring-4 focus:ring-butter-200 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100 dark:placeholder:text-stone-500 dark:focus:border-butter-400 dark:focus:ring-butter-400/20"
+            />
+            <button
+              type="submit"
+              class="rounded-2xl bg-butter-400 px-5 text-lg font-semibold text-butter-950 shadow-sm transition hover:bg-butter-300 active:scale-[.97] dark:bg-butter-300 dark:hover:bg-butter-200"
+            >
+              Check
+            </button>
+          </div>
+          <p class="mt-1 text-center">
+            <button
+              type="button"
+              class="px-3 py-2 text-sm text-stone-500 underline-offset-4 hover:text-stone-800 hover:underline dark:text-stone-400 dark:hover:text-stone-100"
+              @click="submitTyped"
+            >
+              I don’t know
+            </button>
+          </p>
+        </form>
+
+        <!-- Choose from four -->
+        <ol
+          v-if="cardMode === 'choose' && !choosingRating && !answered"
+          class="grid grid-cols-2 gap-2"
+          aria-label="Choose the answer"
+        >
+          <li v-for="(choice, i) in choices" :key="i">
+            <button
+              type="button"
+              class="flex h-full min-h-16 w-full items-center gap-2.5 rounded-2xl border px-3 py-3 text-left text-[0.95rem] leading-snug transition active:scale-[.97]"
+              :class="choiceClass(i)"
+              :aria-keyshortcuts="String(i + 1)"
+              @click="pick(i)"
+            >
+              <span
+                class="hidden size-6 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-xs font-semibold text-stone-500 sm:flex dark:bg-stone-800 dark:text-stone-400"
+                aria-hidden="true"
+              >
+                {{ i + 1 }}
+              </span>
+              <span class="line-clamp-3 min-w-0 break-words whitespace-pre-line">{{ choice }}</span>
+            </button>
+          </li>
+        </ol>
+
+        <!-- After a typed or chosen answer: continue with Mochi's rating -->
+        <div v-if="answered && !choosingRating">
           <button
-            v-for="b in BUTTONS"
-            :key="b.rating"
+            ref="continueButton"
             type="button"
             :disabled="rating !== null"
-            class="flex flex-col items-center rounded-2xl border px-2 py-3 font-semibold transition disabled:opacity-60"
-            :class="b.cls"
-            :aria-keyshortcuts="b.key"
-            @click="rate(b.rating)"
+            class="flex w-full flex-col items-center justify-center rounded-2xl bg-butter-400 px-4 py-3 font-semibold text-butter-950 shadow-sm transition hover:bg-butter-300 focus-visible:ring-4 focus-visible:ring-butter-200 focus-visible:outline-none active:scale-[.99] disabled:opacity-60 dark:bg-butter-300 dark:hover:bg-butter-200 dark:focus-visible:ring-butter-400/30"
+            @click="rate(autoRating!)"
           >
-            <LoaderCircle
-              v-if="rating === b.rating"
-              class="size-5 animate-spin"
-              aria-label="Saving"
-            />
+            <LoaderCircle v-if="rating !== null" class="size-6 animate-spin" aria-label="Saving" />
             <template v-else>
-              {{ b.label }}
-              <span class="mt-0.5 text-xs font-normal opacity-70">
-                {{ intervalLabel(state!.now, card.intervals[String(b.rating)]!) }}
+              <span class="text-lg">
+                Next card
+                <span class="hidden text-sm font-normal opacity-60 sm:inline">Enter</span>
+              </span>
+              <span class="text-xs font-medium opacity-70">
+                {{ RATING_NAMES[autoRating!] }} · see it again in
+                {{ intervalLabel(state!.now, card.intervals[String(autoRating)]!) }}
               </span>
             </template>
           </button>
+          <p class="mt-1 text-center">
+            <button
+              type="button"
+              class="px-3 py-2 text-sm text-stone-500 underline-offset-4 hover:text-stone-800 hover:underline dark:text-stone-400 dark:hover:text-stone-100"
+              @click="choosingRating = true"
+            >
+              {{ verdict?.tone === 'good' ? 'Guessed it? Rate it yourself' : 'Rate it yourself' }}
+            </button>
+          </p>
         </div>
+
+        <!-- Flip: show the answer, then rate yourself -->
+        <template v-if="cardMode === 'flip' || choosingRating">
+          <button
+            v-if="!revealed"
+            type="button"
+            class="w-full rounded-2xl bg-butter-400 px-4 py-4 text-lg font-semibold text-butter-950 shadow-sm transition hover:bg-butter-300 active:scale-[.99] dark:bg-butter-300 dark:hover:bg-butter-200"
+            @click="reveal"
+          >
+            Show answer
+            <span class="ml-1 hidden text-sm font-normal opacity-60 sm:inline">Space</span>
+          </button>
+          <div v-else>
+            <p class="mb-2 text-center text-xs text-stone-500 dark:text-stone-400">
+              How well did you know it?
+            </p>
+            <div class="grid grid-cols-4 gap-2">
+              <button
+                v-for="b in BUTTONS"
+                :key="b.rating"
+                type="button"
+                :disabled="rating !== null"
+                class="flex min-h-16 flex-col items-center justify-center rounded-2xl border px-1 py-2.5 font-semibold transition active:scale-[.96] disabled:opacity-60"
+                :class="b.cls"
+                :aria-keyshortcuts="b.key"
+                @click="rate(b.rating)"
+              >
+                <LoaderCircle
+                  v-if="rating === b.rating"
+                  class="size-5 animate-spin"
+                  aria-label="Saving"
+                />
+                <template v-else>
+                  {{ b.label }}
+                  <span class="mt-0.5 text-xs font-normal opacity-70">
+                    {{ intervalLabel(state!.now, card.intervals[String(b.rating)]!) }}
+                  </span>
+                </template>
+              </button>
+            </div>
+          </div>
+        </template>
       </div>
     </template>
 
+    <!-- Done -->
     <div
       v-else-if="state"
-      class="mt-10 flex flex-col items-center rounded-3xl border border-butter-200 bg-white/70 px-6 py-14 text-center dark:border-stone-800 dark:bg-stone-900/60"
+      class="flex flex-1 flex-col items-center justify-center px-2 text-center"
     >
       <span
-        class="flex size-14 items-center justify-center rounded-2xl bg-butter-100 text-butter-700 dark:bg-butter-400/10 dark:text-butter-300"
+        class="flex size-16 items-center justify-center rounded-3xl bg-butter-100 text-butter-700 dark:bg-butter-400/10 dark:text-butter-300"
       >
-        <PartyPopper class="size-7" aria-hidden="true" />
+        <PartyPopper class="size-8" aria-hidden="true" />
       </span>
-      <h1 class="mt-4 text-xl font-semibold">
+      <h1 class="mt-5 text-2xl font-semibold">
         {{ reviewedCount ? 'All done for now' : 'Nothing to study right now' }}
       </h1>
       <p class="mt-2 max-w-sm text-stone-600 dark:text-stone-400">
@@ -651,7 +844,7 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
       </p>
       <RouterLink
         :to="deckLink"
-        class="mt-6 rounded-xl bg-butter-400 px-4 py-2.5 font-semibold text-butter-950 shadow-sm hover:bg-butter-300 dark:bg-butter-300 dark:hover:bg-butter-200"
+        class="mt-8 w-full max-w-xs rounded-2xl bg-butter-400 px-4 py-3.5 text-lg font-semibold text-butter-950 shadow-sm hover:bg-butter-300 dark:bg-butter-300 dark:hover:bg-butter-200"
       >
         Back to deck
       </RouterLink>

@@ -19,7 +19,9 @@ watch(
 </script>
 
 <template>
-  <div class="flex min-h-dvh flex-col">
+  <!-- Study is full screen: no header or footer -->
+  <RouterView v-if="route.meta.immersive" />
+  <div v-else class="flex min-h-dvh flex-col">
     <header>
       <div class="mx-auto flex max-w-5xl items-center gap-2 px-4 py-4 sm:px-6">
         <RouterLink

@@ -73,7 +73,7 @@ const router = createRouter({
       name: 'study',
       component: () => import('@/views/StudyView.vue'),
       props: true,
-      meta: { requiresAuth: true },
+      meta: { requiresAuth: true, immersive: true },
     },
     { path: '/status', name: 'status', component: () => import('@/views/StatusView.vue') },
     {
