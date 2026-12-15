@@ -265,6 +265,12 @@ async function submitTyped() {
   void afterAnswer(typedRating(verdict, elapsed))
 }
 
+/** "I don't know": show the answer, with no check by Claude. */
+function dontKnow() {
+  typed.value = ''
+  void submitTyped()
+}
+
 const DIFF_CLASS: Record<DiffPart['kind'], string> = {
   same: '',
   extra:
@@ -843,10 +849,7 @@ watch(() => [props.id, props.deckId, props.practice], load, { immediate: true })
               v-else
               type="button"
               class="px-3 py-2 text-sm text-stone-500 underline-offset-4 hover:text-stone-800 hover:underline dark:text-stone-400 dark:hover:text-stone-100"
-              @click="
-                typed = ''
-                submitTyped()
-              "
+              @click="dontKnow"
             >
               I don’t know
             </button>
