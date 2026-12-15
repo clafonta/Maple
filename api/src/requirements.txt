@@ -1,2 +1,3 @@
 fsrs>=6,<7
 tzdata
+anthropic[bedrock]>=2.21,<3

@@ -15,7 +15,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from mochi_api import __version__, accounts, auth, decks, notes, study, workspaces
+from mochi_api import __version__, accounts, auth, decks, grading, notes, study, workspaces
 from mochi_api.errors import ApiError
 from mochi_api.phone import mask_phone, normalize_us_phone
 
@@ -211,6 +211,13 @@ def review_card(event: Event, workspace_id: str, deck_id: str, card_id: str) -> 
     return json_response(200, state)
 
 
+def grade_answer(event: Event, workspace_id: str, deck_id: str, card_id: str) -> Response:
+    owner = user_id(event)
+    return json_response(
+        200, grading.grade(owner, workspace_id, deck_id, card_id, json_body(event))
+    )
+
+
 def undo_review(event: Event, workspace_id: str, deck_id: str, card_id: str) -> Response:
     owner = user_id(event)
     state = study.undo(owner, workspace_id, deck_id, card_id, json_body(event))
@@ -257,6 +264,7 @@ PATTERN_ROUTES += [
     ("GET", re.compile(_DECK + r"/study$"), get_study),
     ("POST", re.compile(_DECK + r"/cards/(?P<card_id>[^/]+)/review$"), review_card),
     ("POST", re.compile(_DECK + r"/cards/(?P<card_id>[^/]+)/undo$"), undo_review),
+    ("POST", re.compile(_DECK + r"/cards/(?P<card_id>[^/]+)/grade$"), grade_answer),
 ]
 
 

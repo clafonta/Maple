@@ -640,3 +640,80 @@ def test_study_can_start_with_a_new_card(deck):
         call("GET", f"{base}/study", query={"first": older["cards"][0]["id"]}, sub="user-2")[0]
         == 404
     )
+
+
+# ------------------------------------------------------------------ checking answers with Claude
+
+
+class FakeMessages:
+    def __init__(self, reply=None, error=None, stop="end_turn"):
+        self.reply, self.error, self.stop, self.calls = reply, error, stop, []
+
+    def create(self, **kwargs):
+        self.calls.append(kwargs)
+        if self.error:
+            raise self.error
+        block = type("Block", (), {"type": "text", "text": json.dumps(self.reply)})()
+        return type("Message", (), {"content": [block], "stop_reason": self.stop})()
+
+
+@pytest.fixture
+def claude(monkeypatch):
+    from mochi_api import grading
+
+    fake = FakeMessages({"verdict": "correct", "feedback": "B is the letter after A."})
+    monkeypatch.setattr(grading, "_client", type("Client", (), {"messages": fake})())
+    return fake
+
+
+def test_grade_asks_claude_with_the_card(deck, claude):
+    base, *_ = deck
+    note = add(base, "What is the letter after A?", "the letter B")
+    status, body = call("POST", f"{base}/cards/{note['id']}-0/grade", {"answer": " B "})
+    assert status == 200
+    assert body == {"verdict": "correct", "feedback": "B is the letter after A."}
+    sent = claude.calls[0]
+    assert sent["model"] == "anthropic.claude-opus-5-5"
+    assert sent["output_config"]["effort"] == "low"
+    assert sent["output_config"]["format"]["type"] == "json_schema"
+    text = sent["messages"][0]["content"]
+    assert "<question>What is the letter after A?</question>" in text
+    assert "<expected_answer>the letter B</expected_answer>" in text
+    assert "<learner_answer>B</learner_answer>" in text
+
+
+def test_grade_uses_the_side_each_card_asks(deck, claude):
+    base, *_ = deck
+    rev = add(base, "hablar", "to speak", style="basic_reversed")
+    call("POST", f"{base}/cards/{rev['id']}-1/grade", {"answer": "habla"})
+    assert "<question>to speak</question>" in claude.calls[-1]["messages"][0]["content"]
+    assert "<expected_answer>hablar</expected_answer>" in claude.calls[-1]["messages"][0]["content"]
+    cz = add(base, "The capital of {{c1::France}} is {{c2::Paris::city}}.", style="cloze")
+    call("POST", f"{base}/cards/{cz['id']}-1/grade", {"answer": "paris!"})
+    text = claude.calls[-1]["messages"][0]["content"]
+    assert "<question>The capital of France is [city].</question>" in text
+    assert "<expected_answer>Paris</expected_answer>" in text
+
+
+def test_grade_rejects_bad_input_without_asking_claude(deck, claude):
+    base, *_ = deck
+    note = add(base)
+    path = f"{base}/cards/{note['id']}-0/grade"
+    for bad in ({}, {"answer": ""}, {"answer": "   "}, {"answer": 5}, {"answer": "x" * 501}):
+        assert call("POST", path, bad) == (400, {"error": "invalid_answer"})
+    assert call("POST", f"{base}/cards/{'a' * 32}-0/grade", {"answer": "x"})[0] == 404
+    assert call("POST", path, {"answer": "x"}, sub="user-2")[0] == 404
+    assert claude.calls == []
+
+
+def test_grade_reports_unavailable_when_claude_fails(deck, claude):
+    import anthropic
+
+    base, *_ = deck
+    path = f"{base}/cards/{add(base)['id']}-0/grade"
+    claude.error = anthropic.APIConnectionError(request=None)
+    assert call("POST", path, {"answer": "x"}) == (503, {"error": "grading_unavailable"})
+    claude.error, claude.stop = None, "refusal"
+    assert call("POST", path, {"answer": "x"}) == (503, {"error": "grading_unavailable"})
+    claude.stop, claude.reply = "end_turn", {"verdict": "maybe", "feedback": ""}
+    assert call("POST", path, {"answer": "x"}) == (503, {"error": "grading_unavailable"})

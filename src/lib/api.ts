@@ -393,6 +393,29 @@ export function undoReview(
   )
 }
 
+export interface GradeResult {
+  verdict: 'correct' | 'close' | 'wrong'
+  /** One short sentence for the learner. */
+  feedback: string
+}
+
+/** Claude's verdict on a typed answer: same meaning counts ("B" for "the letter B"). */
+export function gradeAnswer(
+  accessToken: string,
+  workspaceId: string,
+  deckId: string,
+  cardId: string,
+  answer: string,
+  fetchImpl: typeof fetch = fetch,
+) {
+  return request<GradeResult>(
+    `${decksPath(workspaceId, deckId)}/cards/${encodeURIComponent(cardId)}/grade`,
+    // The learner is waiting: give up after 12 seconds and use the local check.
+    { ...jsonWithToken(accessToken, 'POST', { answer }), signal: AbortSignal.timeout(12_000) },
+    fetchImpl,
+  )
+}
+
 export type DuplicateMode = 'update' | 'skip' | 'add'
 
 export interface ImportRow {
@@ -475,6 +498,9 @@ const MESSAGES: Record<string, string> = {
   invalid_rating: 'Choose Again, Hard, Good or Easy.',
   invalid_new_per_day: 'New cards per day must be a whole number from 0 to 9,999.',
   undo_unavailable: "That rating can't be undone anymore.",
+  invalid_answer: 'Type an answer of up to 500 characters.',
+  grading_unavailable: "Couldn't check that answer with Claude.",
+  nothing_to_check: 'This card has no answer to check.',
   invalid_deck_name: 'Give the deck a name of up to 100 characters.',
   invalid_description: 'Keep the description to 280 characters.',
   deck_name_taken: 'This workspace already has a deck with that name.',

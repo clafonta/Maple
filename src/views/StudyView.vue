@@ -10,13 +10,14 @@
 // answer; everything to tap is in the bottom bar, within reach of a thumb.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { LoaderCircle, PartyPopper, RotateCcw, Shuffle, Undo2, X } from '@lucide/vue'
+import { LoaderCircle, PartyPopper, RotateCcw, Shuffle, Sparkles, Undo2, X } from '@lucide/vue'
 import FlashCard from '@/components/FlashCard.vue'
 import {
   ApiError,
   errorMessage,
   getDeck,
   getStudy,
+  gradeAnswer,
   listNotes,
   reviewCard,
   undoReview,
@@ -66,7 +67,13 @@ let shownAt = Date.now()
 
 // Type
 const typed = ref('')
-const typedResult = ref<{ verdict: 'correct' | 'close' | 'wrong'; diff: DiffPart[] } | null>(null)
+const typedResult = ref<{
+  verdict: 'correct' | 'close' | 'wrong'
+  diff: DiffPart[]
+  /** Claude's explanation, when it checked the answer. */
+  feedback: string | null
+} | null>(null)
+const grading = ref(false) // asking Claude about a typed answer
 const answerField = ref<HTMLInputElement>()
 // Choose
 const picked = ref<number | null>(null)
@@ -222,12 +229,39 @@ async function afterAnswer(r: Rating) {
 
 // ------------------------------------------------------------------ Type
 
-function submitTyped() {
-  if (!faces.value || answered.value) return
+/**
+ * Check a typed answer. The quick local check accepts exact and near-exact answers; anything
+ * else goes to Claude, which accepts answers that mean the same ("B" for "the letter B").
+ * If Claude can't be reached, the local verdict stands.
+ */
+async function submitTyped() {
+  if (!faces.value || answered.value || grading.value) return
   const elapsed = Date.now() - shownAt
-  const { verdict, target } = checkAnswer(typed.value, faces.value.answerText)
+  const local = checkAnswer(typed.value, faces.value.answerText)
   const t = normalize(typed.value)
-  typedResult.value = { verdict, diff: t && verdict !== 'correct' ? diffAnswer(t, target) : [] }
+  let verdict = local.verdict
+  let feedback: string | null = null
+  if (verdict !== 'correct' && t) {
+    const cardId = card.value!.id
+    grading.value = true
+    try {
+      const res = await authed((tok) =>
+        gradeAnswer(tok, props.id, props.deckId, cardId, typed.value.trim()),
+      )
+      verdict = res.verdict
+      feedback = res.feedback || null
+    } catch {
+      // Keep the local verdict.
+    } finally {
+      grading.value = false
+    }
+    if (card.value?.id !== cardId) return // moved on meanwhile
+  }
+  typedResult.value = {
+    verdict,
+    diff: t && verdict !== 'correct' ? diffAnswer(t, local.target) : [],
+    feedback,
+  }
   void afterAnswer(typedRating(verdict, elapsed))
 }
 
@@ -277,7 +311,11 @@ const verdict = computed<{ tone: 'good' | 'close' | 'bad'; text: string } | null
     const v = typedResult.value.verdict
     if (v === 'correct')
       return { tone: 'good', text: autoRating.value === 4 ? 'Correct, and quick!' : 'Correct!' }
-    if (v === 'close') return { tone: 'close', text: 'Almost. Check the highlighted letters.' }
+    if (v === 'close')
+      return {
+        tone: 'close',
+        text: typedResult.value.feedback ? 'Almost.' : 'Almost. Check the highlighted letters.',
+      }
     return { tone: 'bad', text: typed.value.trim() ? 'Not quite.' : 'Here’s the answer.' }
   }
   if (cardMode.value === 'choose' && picked.value !== null) {
@@ -688,6 +726,24 @@ watch(() => [props.id, props.deckId, props.practice], load, { immediate: true })
                       </p>
                     </template>
 
+                    <!-- Claude's note on a typed answer -->
+                    <div
+                      v-if="cardMode === 'type' && typedResult?.feedback"
+                      class="mt-5 flex items-start gap-2 rounded-2xl bg-violet-50 px-4 py-3 text-left dark:bg-violet-400/10"
+                    >
+                      <Sparkles
+                        class="mt-0.5 size-4 shrink-0 text-violet-500 dark:text-violet-300"
+                        aria-hidden="true"
+                      />
+                      <p class="text-sm text-violet-900 dark:text-violet-100">
+                        <span class="sr-only">Claude says: </span>{{ typedResult.feedback }}
+                        <span
+                          v-if="typedResult.verdict === 'correct'"
+                          class="mt-1 block text-xs text-violet-600 dark:text-violet-300"
+                          >You typed “{{ typed.trim() }}”</span
+                        >
+                      </p>
+                    </div>
                     <!-- What was typed or picked, when it wasn't right -->
                     <div
                       v-if="cardMode === 'type' && typedResult?.diff.length"
@@ -762,21 +818,35 @@ watch(() => [props.id, props.deckId, props.practice], load, { immediate: true })
               autocorrect="off"
               spellcheck="false"
               enterkeyhint="done"
+              :readonly="grading"
               placeholder="Type the answer"
               class="min-w-0 flex-1 rounded-2xl border border-stone-200 bg-white px-4 py-3.5 text-lg text-stone-900 outline-none transition placeholder:text-stone-400 focus:border-butter-500 focus:ring-4 focus:ring-butter-200 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100 dark:placeholder:text-stone-500 dark:focus:border-butter-400 dark:focus:ring-butter-400/20"
             />
             <button
               type="submit"
-              class="rounded-2xl bg-butter-400 px-5 text-lg font-semibold text-butter-950 shadow-sm transition hover:bg-butter-300 active:scale-[.97] dark:bg-butter-300 dark:hover:bg-butter-200"
+              :disabled="grading"
+              class="inline-flex min-w-24 items-center justify-center gap-2 rounded-2xl bg-butter-400 px-5 text-lg font-semibold text-butter-950 shadow-sm transition hover:bg-butter-300 active:scale-[.97] disabled:opacity-70 dark:bg-butter-300 dark:hover:bg-butter-200"
             >
-              Check
+              <LoaderCircle v-if="grading" class="size-5 animate-spin" aria-hidden="true" />
+              {{ grading ? 'Checking' : 'Check' }}
             </button>
           </div>
           <p class="mt-1 text-center">
+            <span
+              v-if="grading"
+              class="block px-3 py-2 text-sm text-violet-600 dark:text-violet-300"
+              role="status"
+            >
+              Claude is checking whether your answer means the same…
+            </span>
             <button
+              v-else
               type="button"
               class="px-3 py-2 text-sm text-stone-500 underline-offset-4 hover:text-stone-800 hover:underline dark:text-stone-400 dark:hover:text-stone-100"
-              @click="submitTyped"
+              @click="
+                typed = ''
+                submitTyped()
+              "
             >
               I don’t know
             </button>

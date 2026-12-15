@@ -73,6 +73,7 @@ Resources:
           NOTES_TABLE: !Ref NotesTable
           CARDS_TABLE: !Ref CardsTable
           REVIEWS_TABLE: !Ref ReviewsTable
+          GRADER_MODEL: anthropic.claude-opus-5-5
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref AccountsTable
@@ -91,6 +92,15 @@ Resources:
               Effect: Allow
               Action: cognito-idp:DescribeUserPoolClient
               Resource: !GetAtt UserPool.Arn
+            # Checking typed answers with Claude on Amazon Bedrock (bedrock-mantle Messages
+            # API), limited to the one model the API uses.
+            - Sid: GradeAnswersWithClaude
+              Effect: Allow
+              Action: bedrock-mantle:CreateInference
+              Resource: !Sub arn:${AWS::Partition}:bedrock-mantle:${AWS::Region}:${AWS::AccountId}:project/*
+              Condition:
+                StringEquals:
+                  bedrock-mantle:Model: anthropic.claude-opus-5-5
       Events:
         Me:
           Type: HttpApi
@@ -233,6 +243,14 @@ Resources:
           Properties:
             ApiId: !Ref HttpApi
             Path: /workspaces/{workspaceId}/decks/{deckId}/cards/{cardId}/undo
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwt
+        GradeAnswer:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /workspaces/{workspaceId}/decks/{deckId}/cards/{cardId}/grade
             Method: POST
             Auth:
               Authorizer: CognitoJwt

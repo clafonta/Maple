@@ -8,6 +8,7 @@ import {
   errorMessage,
   getHealth,
   getMe,
+  gradeAnswer,
   renameWorkspace,
   updateDeck,
 } from '../api'
@@ -148,5 +149,33 @@ describe('deck requests', () => {
 
   it('explains a duplicate deck name', () => {
     expect(errorMessage(new ApiError('deck_name_taken', 409))).toMatch('already has a deck')
+  })
+})
+
+describe('checking answers with Claude', () => {
+  it('posts the typed answer to the card, with a time limit', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://api.example.com')
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response(JSON.stringify({ verdict: 'correct', feedback: 'Yes.' })))
+    const res = await gradeAnswer('at', 'w1', 'd1', 'n1-0', 'B', fetchImpl)
+    expect(res).toEqual({ verdict: 'correct', feedback: 'Yes.' })
+    const [url, init] = fetchImpl.mock.calls[0]!
+    expect(url).toBe('https://api.example.com/workspaces/w1/decks/d1/cards/n1-0/grade')
+    expect(init?.method).toBe('POST')
+    expect(JSON.parse(init?.body as string)).toEqual({ answer: 'B' })
+    expect(init?.signal).toBeInstanceOf(AbortSignal)
+  })
+
+  it('raises grading_unavailable so the local check can stand', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://api.example.com')
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ error: 'grading_unavailable' }), { status: 503 }),
+      )
+    await expect(gradeAnswer('at', 'w1', 'd1', 'n1-0', 'B', fetchImpl)).rejects.toMatchObject({
+      code: 'grading_unavailable',
+    })
   })
 })
