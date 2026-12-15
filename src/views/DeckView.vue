@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { ChevronRight, LoaderCircle, Pencil } from '@lucide/vue'
+import { ChevronRight, Download, LoaderCircle, Pencil, Upload } from '@lucide/vue'
 import DeckForm from '@/components/DeckForm.vue'
 import DeckNotes from '@/components/DeckNotes.vue'
+import OverflowMenu, { type MenuItem } from '@/components/OverflowMenu.vue'
 import {
   ApiError,
   errorMessage,
@@ -16,6 +17,17 @@ import {
 import { authed } from '@/lib/auth'
 
 const props = defineProps<{ id: string; deckId: string }>()
+
+/** Less frequent deck actions, behind the ⋮ button. Export only when there's something to export. */
+const moreActions = computed<MenuItem[]>(() => {
+  const params = { id: props.id, deckId: props.deckId }
+  return [
+    { label: 'Import cards', to: { name: 'deck-import', params }, icon: Upload },
+    ...((deck.value?.cardCount ?? 0) > 0
+      ? [{ label: 'Export cards', to: { name: 'deck-export', params }, icon: Download }]
+      : []),
+  ]
+})
 
 const workspace = ref<Workspace | null>(null)
 const deck = ref<Deck | null>(null)
@@ -141,6 +153,7 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
           >
             <Pencil class="size-4" aria-hidden="true" />
           </button>
+          <OverflowMenu class="ml-auto shrink-0" :items="moreActions" label="More deck actions" />
         </div>
         <p
           v-if="deck.description"

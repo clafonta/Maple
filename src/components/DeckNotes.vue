@@ -2,7 +2,6 @@
 import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import {
-  Download,
   GraduationCap,
   LoaderCircle,
   NotebookPen,
@@ -10,7 +9,6 @@ import {
   Search,
   Shuffle,
   Target,
-  Upload,
 } from '@lucide/vue'
 import {
   errorMessage,
@@ -136,19 +134,6 @@ watch(() => [props.workspaceId, props.deckId], load, { immediate: true })
             class="rounded-full bg-rose-100 px-1.5 text-xs text-rose-800 dark:bg-rose-400/20 dark:text-rose-200"
             >{{ weakCount }}</span
           >
-        </RouterLink>
-        <RouterLink
-          :to="{ name: 'deck-import', params: { id: workspaceId, deckId } }"
-          class="inline-flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-stone-600 transition hover:bg-butter-100 hover:text-stone-900 dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-100"
-        >
-          <Upload class="size-4" aria-hidden="true" /> Import
-        </RouterLink>
-        <RouterLink
-          v-if="cardTotal > 0"
-          :to="{ name: 'deck-export', params: { id: workspaceId, deckId } }"
-          class="inline-flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-stone-600 transition hover:bg-butter-100 hover:text-stone-900 dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-100"
-        >
-          <Download class="size-4" aria-hidden="true" /> Export
         </RouterLink>
         <RouterLink
           :to="{ name: 'note-new', params: { id: workspaceId, deckId } }"
