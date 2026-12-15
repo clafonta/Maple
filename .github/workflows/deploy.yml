@@ -66,6 +66,10 @@ jobs:
           role-to-assume: arn:aws:iam::940895147530:role/mochi-github-deploy
           aws-region: us-east-1
       - run: sam build
+      # Ship precompiled bytecode: Lambda's file system is read-only, so without it Python compiles
+      # every module on each cold start (thousands for the Anthropic SDK). Hash-checked, because
+      # packaging can change file times. setup-python above matches the runtime's Python version.
+      - run: python -m compileall -q -j 0 --invalidation-mode unchecked-hash .aws-sam/build/ApiFunction
       - name: Deploy mochi-api-${{ env.DEPLOY_ENV }}
         # samconfig.toml asks to confirm production change sets; in CI the push to main is the confirmation.
         run: sam deploy --config-env "$DEPLOY_ENV" --no-confirm-changeset --no-fail-on-empty-changeset

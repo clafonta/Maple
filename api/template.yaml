@@ -61,6 +61,9 @@ Resources:
     Properties:
       CodeUri: src/
       Handler: mochi_api.app.handler
+      # Lambda's CPU grows with memory. At 256 MB, loading the Anthropic SDK to check an answer
+      # with Claude took longer than the 20-second timeout; 1024 MB also speeds up every route.
+      MemorySize: 1024
       LoggingConfig:
         LogGroup: !Ref ApiFunctionLogs
       Environment:
