@@ -674,7 +674,7 @@ def test_grade_asks_claude_with_the_card(deck, claude):
     assert status == 200
     assert body == {"verdict": "correct", "feedback": "B is the letter after A."}
     sent = claude.calls[0]
-    assert sent["model"] == "anthropic.claude-haiku-5-5"
+    assert sent["model"] == "us.anthropic.claude-haiku-5-5"
     assert sent["output_config"]["effort"] == "low"
     assert sent["output_config"]["format"]["type"] == "json_schema"
     text = sent["messages"][0]["content"]

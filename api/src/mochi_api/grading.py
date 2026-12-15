@@ -5,7 +5,7 @@ says "close" or "wrong", it asks here: Claude decides whether the answer means t
 as the card's answer - "B" for "the letter B", "to talk" for "to speak; to talk" - and the
 browser falls back to its own verdict if this fails or takes too long.
 
-Claude Opus 5.5 runs on Amazon Bedrock (the bedrock-mantle Messages API endpoint), signed
+Claude Haiku 5.5 runs on Amazon Bedrock (bedrock-runtime, US inference profile), signed
 with the Lambda's own role: no API key. Nothing is stored; the card's text and the typed
 answer go to Bedrock only for this check.
 """
@@ -22,13 +22,15 @@ from mochi_api import cloze, notes, study
 from mochi_api.errors import ApiError
 
 if TYPE_CHECKING:
-    from anthropic import AnthropicBedrockMantle
+    from anthropic import AnthropicBedrock
 
 log = logging.getLogger(__name__)
 
 MAX_ANSWER = 500
 VERDICTS = ("correct", "close", "wrong")
-DEFAULT_MODEL = "anthropic.claude-haiku-5-5"
+# Haiku 5.5 is served in us-east-1 through bedrock-runtime with a cross-region inference
+# profile; the "us." profile keeps requests in US regions.
+DEFAULT_MODEL = "us.anthropic.claude-haiku-5-5"
 
 SYSTEM = """\
 You check answers in a flashcard app. A learner saw the front of a card, typed what they \
@@ -63,21 +65,21 @@ SCHEMA = {
     "additionalProperties": False,
 }
 
-_client: AnthropicBedrockMantle | None = None
+_client: AnthropicBedrock | None = None
 
 
-def client() -> AnthropicBedrockMantle:
+def client() -> AnthropicBedrock:
     """One client per Lambda container. Short timeout and no retry: the learner is waiting,
     and the browser uses its own verdict if this is slow. The SDK is imported here, not at
     module load, so other routes' cold starts don't pay for it."""
     global _client
     if _client is None:
         t = time.monotonic()
-        from anthropic import AnthropicBedrockMantle
+        from anthropic import AnthropicBedrock
 
         log.info("grading: SDK loaded in %.2fs", time.monotonic() - t)
         t = time.monotonic()
-        _client = AnthropicBedrockMantle(
+        _client = AnthropicBedrock(
             aws_region=os.environ.get("AWS_REGION", "us-east-1"), timeout=10.0, max_retries=0
         )
         log.info("grading: client ready in %.2fs", time.monotonic() - t)
