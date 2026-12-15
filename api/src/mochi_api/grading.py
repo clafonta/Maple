@@ -28,7 +28,7 @@ log = logging.getLogger(__name__)
 
 MAX_ANSWER = 500
 VERDICTS = ("correct", "close", "wrong")
-DEFAULT_MODEL = "anthropic.claude-opus-5-5"
+DEFAULT_MODEL = "anthropic.claude-haiku-5-5"
 
 SYSTEM = """\
 You check answers in a flashcard app. A learner saw the front of a card, typed what they \
