@@ -674,8 +674,9 @@ def test_grade_asks_claude_with_the_card(deck, claude):
     assert status == 200
     assert body == {"verdict": "correct", "feedback": "B is the letter after A."}
     sent = claude.calls[0]
-    assert sent["model"] == "us.anthropic.claude-haiku-5-5"
-    assert sent["output_config"]["effort"] == "low"
+    assert sent["model"] == "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+    assert "effort" not in sent["output_config"]  # Haiku 4.5 rejects it
+    assert sent["extra_body"] == {"anthropic_version": "bedrock-2023-05-31"}
     assert sent["output_config"]["format"]["type"] == "json_schema"
     text = sent["messages"][0]["content"]
     assert "<question>What is the letter after A?</question>" in text

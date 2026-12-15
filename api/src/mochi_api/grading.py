@@ -5,7 +5,7 @@ says "close" or "wrong", it asks here: Claude decides whether the answer means t
 as the card's answer - "B" for "the letter B", "to talk" for "to speak; to talk" - and the
 browser falls back to its own verdict if this fails or takes too long.
 
-Claude Haiku 5.5 runs on Amazon Bedrock (bedrock-runtime, US inference profile), signed
+Claude Haiku 4.5 runs on Amazon Bedrock (bedrock-runtime, US inference profile), signed
 with the Lambda's own role: no API key. Nothing is stored; the card's text and the typed
 answer go to Bedrock only for this check.
 """
@@ -28,9 +28,12 @@ log = logging.getLogger(__name__)
 
 MAX_ANSWER = 500
 VERDICTS = ("correct", "close", "wrong")
-# Haiku 5.5 is served in us-east-1 through bedrock-runtime with a cross-region inference
-# profile; the "us." profile keeps requests in US regions.
-DEFAULT_MODEL = "us.anthropic.claude-haiku-5-5"
+# Claude Haiku 4.5 through bedrock-runtime's US cross-region inference profile (requests stay
+# in us-east-1, us-east-2 and us-west-2). Haiku 4.5 is open to every Bedrock account; the 5.5
+# models aren't available to this one yet.
+DEFAULT_MODEL = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+# The SDK sends API version 2026-10-21, which Bedrock accepts only for Claude 4.7 and later.
+BEDROCK_API_VERSION = "bedrock-2023-05-31"
 
 SYSTEM = """\
 You check answers in a flashcard app. A learner saw the front of a card, typed what they \
@@ -121,12 +124,12 @@ def ask_claude(question: str, expected: str, answer: str) -> dict[str, str]:
     try:
         res = c.messages.create(
             model=os.environ.get("GRADER_MODEL", DEFAULT_MODEL),
-            max_tokens=2000,
+            max_tokens=400,
             system=SYSTEM,
-            output_config={
-                "effort": "low",
-                "format": {"type": "json_schema", "schema": SCHEMA},
-            },
+            # No thinking and no effort setting: Haiku 4.5 thinks only when asked, and rejects
+            # effort.
+            output_config={"format": {"type": "json_schema", "schema": SCHEMA}},
+            extra_body={"anthropic_version": BEDROCK_API_VERSION},
             messages=[{"role": "user", "content": message}],
         )
     except anthropic.APIError as err:
