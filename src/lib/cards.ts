@@ -31,7 +31,7 @@ export const STYLE_LABELS: Record<CardStyle, string> = {
 // ------------------------------------------------------------------ cloze
 
 export const MAX_CLOZE = 100
-const CLOZE = /\{\{c(\d+)::([\s\S]*?)(?:::([\s\S]*?))?\}\}/g
+export const CLOZE = /\{\{c(\d+)::([\s\S]*?)(?:::([\s\S]*?))?\}\}/g
 
 /** Cloze numbers used in a text, sorted. */
 export function clozeNumbers(text: string): number[] {

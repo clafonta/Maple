@@ -75,6 +75,13 @@ const router = createRouter({
       props: true,
       meta: { requiresAuth: true, immersive: true },
     },
+    {
+      path: '/workspaces/:id/decks/:deckId/practice',
+      name: 'practice',
+      component: () => import('@/views/StudyView.vue'),
+      props: (route) => ({ ...route.params, practice: true }),
+      meta: { requiresAuth: true, immersive: true },
+    },
     { path: '/status', name: 'status', component: () => import('@/views/StatusView.vue') },
     {
       path: '/:pathMatch(.*)*',

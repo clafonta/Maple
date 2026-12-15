@@ -4,28 +4,33 @@
 //   Choose - pick from four answers (decks with enough different answers)
 //   Flip   - reveal the answer and rate yourself, as in Anki
 // The server picks the next card and runs FSRS; each rating returns the next state.
+// Practice (the /practice route) runs through every card in the deck, shuffled, in the
+// browser: ratings don't change the schedule, and Again brings a card back a few cards later.
 // Full screen and phone-first: the card fills the middle and turns over to show the
 // answer; everything to tap is in the bottom bar, within reach of a thumb.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { LoaderCircle, PartyPopper, RotateCcw, Undo2, X } from '@lucide/vue'
+import { LoaderCircle, PartyPopper, RotateCcw, Shuffle, Undo2, X } from '@lucide/vue'
 import FlashCard from '@/components/FlashCard.vue'
 import {
   ApiError,
   errorMessage,
   getDeck,
   getStudy,
+  listNotes,
   reviewCard,
   undoReview,
   type Deck,
   type Rating,
+  type StudyCard,
   type StudyState,
 } from '@/lib/api'
 import { authed } from '@/lib/auth'
 import { checkAnswer, diffAnswer, normalize, typedRating, type DiffPart } from '@/lib/answer'
 import { cardFaces, choiceRating, intervalLabel, type TextPart } from '@/lib/cards'
+import { afterPracticeRating, practiceDeck } from '@/lib/practice'
 
-const props = defineProps<{ id: string; deckId: string }>()
+const props = defineProps<{ id: string; deckId: string; practice?: boolean }>()
 const route = useRoute()
 const router = useRouter()
 
@@ -68,6 +73,25 @@ const picked = ref<number | null>(null)
 // Type and Choose: Mochi's rating for the answer given
 const autoRating = ref<Rating | null>(null)
 const continueButton = ref<HTMLButtonElement>()
+
+// Practice: the cards left in this run, and the queue before each rating (for undo).
+const practiceQueue = ref<StudyCard[]>([])
+const practiceTotal = ref(0)
+const practiceHistory: { queue: StudyCard[]; reviewed: number }[] = []
+
+function practiceState(): StudyState {
+  return {
+    counts: { new: 0, learning: 0, review: practiceQueue.value.length },
+    card: practiceQueue.value[0] ?? null,
+    nextDueAt: null,
+    now: new Date().toISOString(),
+  }
+}
+
+const practiceLink = computed(() => ({
+  name: 'practice',
+  params: { id: props.id, deckId: props.deckId },
+}))
 
 const deckLink = computed(() => ({ name: 'deck', params: { id: props.id, deckId: props.deckId } }))
 const card = computed(() => state.value?.card ?? null)
@@ -155,7 +179,21 @@ async function load() {
   loading.value = true
   notFound.value = false
   error.value = ''
+  undoStack.value = []
+  reviewedCount.value = 0
   try {
+    if (props.practice) {
+      const [d, n] = await Promise.all([
+        authed((t) => getDeck(t, props.id, props.deckId)),
+        authed((t) => listNotes(t, props.id, props.deckId)),
+      ])
+      deck.value = d.deck
+      practiceQueue.value = practiceDeck(n.notes)
+      practiceTotal.value = practiceQueue.value.length
+      practiceHistory.length = 0
+      show(practiceState())
+      return
+    }
     const [d, s] = await Promise.all([
       authed((t) => getDeck(t, props.id, props.deckId)),
       authed((t) => getStudy(t, props.id, props.deckId, tz, fetch, firstCard)),
@@ -259,6 +297,14 @@ const TONE_CLASS: Record<string, string> = {
 async function rate(r: Rating) {
   const c = card.value
   if (!c || !revealed.value || rating.value) return
+  if (props.practice) {
+    practiceHistory.push({ queue: practiceQueue.value, reviewed: reviewedCount.value })
+    practiceQueue.value = afterPracticeRating(practiceQueue.value, r === 1)
+    if (r !== 1) reviewedCount.value += 1
+    undoStack.value = [...undoStack.value, c.id].slice(-MAX_UNDO)
+    show(practiceState())
+    return
+  }
   rating.value = r
   error.value = ''
   try {
@@ -287,6 +333,15 @@ async function rate(r: Rating) {
 async function undo() {
   const cardId = undoStack.value[undoStack.value.length - 1]
   if (!cardId || undoing.value || rating.value) return
+  if (props.practice) {
+    const before = practiceHistory.pop()
+    if (!before) return
+    practiceQueue.value = before.queue
+    reviewedCount.value = before.reviewed
+    undoStack.value = undoStack.value.slice(0, -1)
+    show(practiceState())
+    return
+  }
   undoing.value = true
   error.value = ''
   try {
@@ -329,6 +384,17 @@ const BUTTONS: { rating: Rating; label: string; key: string; cls: string }[] = [
     cls: 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200 dark:hover:bg-emerald-950/70',
   },
 ]
+
+/** Practice has two ratings: Again (comes back in this run) and Got it. */
+const ratingButtons = computed(() =>
+  props.practice ? [BUTTONS[0]!, { ...BUTTONS[2]!, label: 'Got it' }] : BUTTONS,
+)
+
+/** Under a rating: when the card comes back. */
+function whenLabel(r: Rating): string {
+  if (props.practice) return r === 1 ? 'comes back soon' : 'done this round'
+  return intervalLabel(state.value!.now, card.value!.intervals[String(r)]!)
+}
 
 /** The four rating buttons show in Flip mode, and in Type/Choose after "Rate it yourself". */
 const showRatingButtons = computed(
@@ -390,7 +456,7 @@ function formatWhen(iso: string): string {
 
 onMounted(() => window.addEventListener('keydown', onKey))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
-watch(() => [props.id, props.deckId], load, { immediate: true })
+watch(() => [props.id, props.deckId, props.practice], load, { immediate: true })
 </script>
 
 <template>
@@ -411,7 +477,14 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
           {{ deck?.name }}
         </p>
         <p
-          v-if="state && card"
+          v-if="practice && state"
+          class="flex items-center justify-center gap-1.5 text-xs font-medium text-violet-600 tabular-nums dark:text-violet-300"
+        >
+          <Shuffle class="size-3.5" aria-hidden="true" />
+          Practice · {{ state.counts.review }} left · schedule unchanged
+        </p>
+        <p
+          v-else-if="state && card"
           class="flex justify-center gap-2.5 text-xs font-medium tabular-nums"
           aria-label="Cards left"
         >
@@ -751,8 +824,12 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
                 <span class="hidden text-sm font-normal opacity-60 sm:inline">Enter</span>
               </span>
               <span class="text-xs font-medium opacity-70">
-                {{ RATING_NAMES[autoRating!] }} · see it again in
-                {{ intervalLabel(state!.now, card.intervals[String(autoRating)]!) }}
+                <template v-if="practice">
+                  {{ autoRating === 1 ? 'Again' : 'Got it' }} · {{ whenLabel(autoRating!) }}
+                </template>
+                <template v-else>
+                  {{ RATING_NAMES[autoRating!] }} · see it again in {{ whenLabel(autoRating!) }}
+                </template>
               </span>
             </template>
           </button>
@@ -782,9 +859,9 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
             <p class="mb-2 text-center text-xs text-stone-500 dark:text-stone-400">
               How well did you know it?
             </p>
-            <div class="grid grid-cols-4 gap-2">
+            <div class="grid gap-2" :class="practice ? 'grid-cols-2' : 'grid-cols-4'">
               <button
-                v-for="b in BUTTONS"
+                v-for="b in ratingButtons"
                 :key="b.rating"
                 type="button"
                 :disabled="rating !== null"
@@ -801,7 +878,7 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
                 <template v-else>
                   {{ b.label }}
                   <span class="mt-0.5 text-xs font-normal opacity-70">
-                    {{ intervalLabel(state!.now, card.intervals[String(b.rating)]!) }}
+                    {{ whenLabel(b.rating) }}
                   </span>
                 </template>
               </button>
@@ -821,33 +898,71 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
       >
         <PartyPopper class="size-8" aria-hidden="true" />
       </span>
-      <h1 class="mt-5 text-2xl font-semibold">
-        {{ reviewedCount ? 'All done for now' : 'Nothing to study right now' }}
-      </h1>
-      <p class="mt-2 max-w-sm text-stone-600 dark:text-stone-400">
-        <template v-if="reviewedCount">
-          You reviewed {{ reviewedCount }} {{ reviewedCount === 1 ? 'card' : 'cards' }}.
-        </template>
-        <template v-if="state.nextDueAt">
-          The next card is due {{ formatWhen(state.nextDueAt) }}.
-        </template>
-        <template v-else-if="deck?.newPerDay === 0">
-          New cards are paused for this deck. Change “New cards per day” in its settings.
-        </template>
-        <template v-else-if="!reviewedCount">
-          You've started today's {{ deck?.newPerDay }} new cards. More unlock tomorrow, or raise
-          “New cards per day” in the deck's settings.
-        </template>
-      </p>
+      <template v-if="practice">
+        <h1 class="mt-5 text-2xl font-semibold">
+          {{ practiceTotal ? 'Practice done' : 'No cards to practice' }}
+        </h1>
+        <p class="mt-2 max-w-sm text-stone-600 dark:text-stone-400">
+          <template v-if="practiceTotal">
+            You went through all {{ practiceTotal }} {{ practiceTotal === 1 ? 'card' : 'cards' }}.
+            Your study schedule didn't change.
+          </template>
+          <template v-else>Add some cards to this deck first.</template>
+        </p>
+      </template>
+      <template v-else>
+        <h1 class="mt-5 text-2xl font-semibold">
+          {{ reviewedCount ? 'All done for now' : 'Nothing to study right now' }}
+        </h1>
+        <p class="mt-2 max-w-sm text-stone-600 dark:text-stone-400">
+          <template v-if="reviewedCount">
+            You reviewed {{ reviewedCount }} {{ reviewedCount === 1 ? 'card' : 'cards' }}.
+          </template>
+          <template v-if="state.nextDueAt">
+            The next card is due {{ formatWhen(state.nextDueAt) }}.
+          </template>
+          <template v-else-if="deck?.newPerDay === 0">
+            New cards are paused for this deck. Change “New cards per day” in its settings.
+          </template>
+          <template v-else-if="!reviewedCount">
+            You've started today's {{ deck?.newPerDay }} new cards. More unlock tomorrow, or raise
+            “New cards per day” in the deck's settings.
+          </template>
+        </p>
+      </template>
       <p v-if="error" class="mt-3 text-sm text-rose-600 dark:text-rose-400" role="alert">
         {{ error }}
       </p>
-      <RouterLink
-        :to="deckLink"
-        class="mt-8 w-full max-w-xs rounded-2xl bg-butter-400 px-4 py-3.5 text-lg font-semibold text-butter-950 shadow-sm hover:bg-butter-300 dark:bg-butter-300 dark:hover:bg-butter-200"
+      <div class="mt-8 flex w-full max-w-xs flex-col gap-2">
+        <!-- Run through every card again, without changing the schedule -->
+        <button
+          v-if="practice && practiceTotal"
+          type="button"
+          class="inline-flex items-center justify-center gap-2 rounded-2xl bg-butter-400 px-4 py-3.5 text-lg font-semibold text-butter-950 shadow-sm hover:bg-butter-300 dark:bg-butter-300 dark:hover:bg-butter-200"
+          @click="load"
+        >
+          <RotateCcw class="size-5" aria-hidden="true" /> Practice again
+        </button>
+        <RouterLink
+          v-else-if="!practice && (deck?.cardCount ?? 0) > 0"
+          :to="practiceLink"
+          class="inline-flex items-center justify-center gap-2 rounded-2xl bg-butter-400 px-4 py-3.5 text-lg font-semibold text-butter-950 shadow-sm hover:bg-butter-300 dark:bg-butter-300 dark:hover:bg-butter-200"
+        >
+          <Shuffle class="size-5" aria-hidden="true" /> Practice all cards
+        </RouterLink>
+        <RouterLink
+          :to="deckLink"
+          class="rounded-2xl px-4 py-3 font-semibold text-stone-600 hover:bg-butter-100 hover:text-stone-900 dark:text-stone-300 dark:hover:bg-stone-800 dark:hover:text-stone-100"
+        >
+          Back to deck
+        </RouterLink>
+      </div>
+      <p
+        v-if="!practice && (deck?.cardCount ?? 0) > 0"
+        class="mt-3 max-w-xs text-xs text-stone-500 dark:text-stone-400"
       >
-        Back to deck
-      </RouterLink>
+        Practice runs through every card, shuffled, without changing when they're due.
+      </p>
     </div>
 
     <div

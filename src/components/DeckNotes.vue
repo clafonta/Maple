@@ -8,6 +8,7 @@ import {
   NotebookPen,
   Plus,
   Search,
+  Shuffle,
   Upload,
 } from '@lucide/vue'
 import {
@@ -109,6 +110,15 @@ watch(() => [props.workspaceId, props.deckId], load, { immediate: true })
             class="rounded-full bg-butter-400 px-1.5 text-xs text-butter-950 dark:bg-butter-300"
             >{{ dueNow }}</span
           >
+        </RouterLink>
+        <RouterLink
+          v-if="cardTotal > 0"
+          :to="{ name: 'practice', params: { id: workspaceId, deckId } }"
+          class="inline-flex items-center gap-2 rounded-xl border border-butter-300 bg-white px-3.5 py-2 text-sm font-semibold text-stone-800 transition hover:bg-butter-50 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100 dark:hover:bg-stone-800"
+          title="Run through every card, shuffled, without changing when they're due"
+        >
+          <Shuffle class="size-4" aria-hidden="true" />
+          Practice
         </RouterLink>
         <RouterLink
           :to="{ name: 'deck-import', params: { id: workspaceId, deckId } }"
