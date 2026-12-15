@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
 from typing import TYPE_CHECKING, Any
 
 from mochi_api import cloze, notes, study
@@ -66,16 +67,20 @@ _client: AnthropicBedrockMantle | None = None
 
 
 def client() -> AnthropicBedrockMantle:
-    """One client per Lambda container. Short timeout and one retry: the learner is waiting,
+    """One client per Lambda container. Short timeout and no retry: the learner is waiting,
     and the browser uses its own verdict if this is slow. The SDK is imported here, not at
     module load, so other routes' cold starts don't pay for it."""
     global _client
     if _client is None:
+        t = time.monotonic()
         from anthropic import AnthropicBedrockMantle
 
+        log.info("grading: SDK loaded in %.2fs", time.monotonic() - t)
+        t = time.monotonic()
         _client = AnthropicBedrockMantle(
-            aws_region=os.environ.get("AWS_REGION", "us-east-1"), timeout=8.0, max_retries=1
+            aws_region=os.environ.get("AWS_REGION", "us-east-1"), timeout=10.0, max_retries=0
         )
+        log.info("grading: client ready in %.2fs", time.monotonic() - t)
     return _client
 
 
@@ -108,8 +113,11 @@ def ask_claude(question: str, expected: str, answer: str) -> dict[str, str]:
         f"<expected_answer>{expected}</expected_answer>\n"
         f"<learner_answer>{answer}</learner_answer>"
     )
+    c = client()
+    t = time.monotonic()
+    log.info("grading: asking Claude")
     try:
-        res = client().messages.create(
+        res = c.messages.create(
             model=os.environ.get("GRADER_MODEL", DEFAULT_MODEL),
             max_tokens=2000,
             system=SYSTEM,
@@ -120,8 +128,16 @@ def ask_claude(question: str, expected: str, answer: str) -> dict[str, str]:
             messages=[{"role": "user", "content": message}],
         )
     except anthropic.APIError as err:
-        log.warning("grading failed: %s", type(err).__name__)
+        log.warning(
+            "grading failed after %.2fs: %s %s", time.monotonic() - t, type(err).__name__, err
+        )
         raise ApiError("grading_unavailable", 503) from err
+    log.info(
+        "grading: answered in %.2fs, %s in / %s out tokens",
+        time.monotonic() - t,
+        res.usage.input_tokens,
+        res.usage.output_tokens,
+    )
     if res.stop_reason != "end_turn":
         log.warning("grading stopped: %s", res.stop_reason)
         raise ApiError("grading_unavailable", 503)

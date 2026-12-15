@@ -654,7 +654,8 @@ class FakeMessages:
         if self.error:
             raise self.error
         block = type("Block", (), {"type": "text", "text": json.dumps(self.reply)})()
-        return type("Message", (), {"content": [block], "stop_reason": self.stop})()
+        usage = type("Usage", (), {"input_tokens": 300, "output_tokens": 40})()
+        return type("Message", (), {"content": [block], "stop_reason": self.stop, "usage": usage})()
 
 
 @pytest.fixture
