@@ -719,3 +719,14 @@ def test_grade_reports_unavailable_when_claude_fails(deck, claude):
     assert call("POST", path, {"answer": "x"}) == (503, {"error": "grading_unavailable"})
     claude.stop, claude.reply = "end_turn", {"verdict": "maybe", "feedback": ""}
     assert call("POST", path, {"answer": "x"}) == (503, {"error": "grading_unavailable"})
+
+
+def test_grade_settings_follow_the_model(deck, claude, monkeypatch):
+    base, *_ = deck
+    path = f"{base}/cards/{add(base)['id']}-0/grade"
+    monkeypatch.setenv("GRADER_MODEL", "us.anthropic.claude-haiku-5-5")
+    call("POST", path, {"answer": "to talk"})
+    sent = claude.calls[-1]
+    assert sent["model"] == "us.anthropic.claude-haiku-5-5"
+    assert sent["output_config"]["effort"] == "low"
+    assert "extra_body" not in sent  # newer models take the SDK's API version

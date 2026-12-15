@@ -35,6 +35,21 @@ DEFAULT_MODEL = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
 # The SDK sends API version 2026-10-21, which Bedrock accepts only for Claude 4.7 and later.
 BEDROCK_API_VERSION = "bedrock-2023-05-31"
 
+
+def request_options(model: str) -> dict[str, Any]:
+    """Settings that differ by model. Haiku 4.5 needs the older Bedrock API version, rejects
+    effort, and thinks only when asked. Newer models (Haiku 5.5) always think, so they get low
+    effort and room for the thinking in max_tokens."""
+    schema = {"type": "json_schema", "schema": SCHEMA}
+    if "claude-haiku-4-5" in model:
+        return {
+            "max_tokens": 400,
+            "output_config": {"format": schema},
+            "extra_body": {"anthropic_version": BEDROCK_API_VERSION},
+        }
+    return {"max_tokens": 2000, "output_config": {"effort": "low", "format": schema}}
+
+
 SYSTEM = """\
 You check answers in a flashcard app. A learner saw the front of a card, typed what they \
 remember, and you decide whether they recalled the card's answer.
@@ -119,18 +134,15 @@ def ask_claude(question: str, expected: str, answer: str) -> dict[str, str]:
         f"<learner_answer>{answer}</learner_answer>"
     )
     c = client()
+    model = os.environ.get("GRADER_MODEL", DEFAULT_MODEL)
     t = time.monotonic()
     log.info("grading: asking Claude")
     try:
         res = c.messages.create(
-            model=os.environ.get("GRADER_MODEL", DEFAULT_MODEL),
-            max_tokens=400,
+            model=model,
             system=SYSTEM,
-            # No thinking and no effort setting: Haiku 4.5 thinks only when asked, and rejects
-            # effort.
-            output_config={"format": {"type": "json_schema", "schema": SCHEMA}},
-            extra_body={"anthropic_version": BEDROCK_API_VERSION},
             messages=[{"role": "user", "content": message}],
+            **request_options(model),
         )
     except anthropic.APIError as err:
         log.warning(
