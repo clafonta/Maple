@@ -189,6 +189,9 @@ def public_card(item: dict[str, Any]) -> dict[str, Any]:
         "template": int(item["template"]),
         "status": status,
         "due": None if status == "new" else item.get("due"),
+        # Last answer (Study or Practice) was Again; misses counts every Again.
+        "needsWork": bool(item.get("needsWork", False)),
+        "misses": int(item.get("misses", 0)),
     }
 
 

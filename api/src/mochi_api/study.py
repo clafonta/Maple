@@ -2,12 +2,17 @@
 
 Queue, in order:
   1. learning and relearning cards that are due
-  2. review cards that are due (oldest first)
+  2. review cards that are due, weakest first: cards whose last answer was Again ("needs
+     work"), then the most-missed, then the least likely to be remembered now
   3. new cards, up to the deck's new cards per day (default 20), counted per local day
   4. learning cards due within LEARN_AHEAD, so a short step doesn't end the session early
 
 The server runs FSRS (open-spaced-repetition `fsrs`, default parameters, 90% desired
 retention) and is the only place a card's schedule changes.
+
+"Needs work": a card whose most recent answer, in Study or Practice, was Again. It clears the
+next time the card is answered right. `misses` counts every Again, to rank weak cards.
+Practice records these without changing the schedule.
 """
 
 from __future__ import annotations
@@ -123,6 +128,16 @@ def choices(
     return picked
 
 
+def weakness(item: dict[str, Any], now: datetime) -> tuple[Any, ...]:
+    """Sort key putting the weakest cards first."""
+    return (
+        not item.get("needsWork", False),
+        -int(item.get("misses", 0)),
+        SCHEDULER.get_card_retrievability(notes.fsrs_card(item), now),
+        item.get("due", ""),
+    )
+
+
 def study_state(
     owner_id: str,
     workspace_id: str,
@@ -159,7 +174,7 @@ def study_state(
 
     queue = (
         sorted(learning_now, key=lambda i: i["due"])
-        + sorted(review_now, key=lambda i: i["due"])
+        + sorted(review_now, key=lambda i: weakness(i, now))
         + new_cards
         + sorted(learning_ahead, key=lambda i: i["due"])
     )
@@ -229,9 +244,12 @@ def review(
     was_new = before.last_review is None
 
     after, log = SCHEDULER.review_card(before, Rating(rating_value), now, duration)
+    missed = rating_value == 1
     update = (
-        "SET fsrs = :after, dueKey = :dk, due = :due, lastReview = :now ADD reps :one"
-        + (", lapses :one" if before.state == State.Review and rating_value == 1 else "")
+        "SET fsrs = :after, dueKey = :dk, due = :due, lastReview = :now, needsWork = :nw"
+        " ADD reps :one"
+        + (", lapses :one" if before.state == State.Review and missed else "")
+        + (", misses :one" if missed else "")
         + (" REMOVE newKey, newOrder" if was_new else "")
     )
     try:
@@ -247,6 +265,7 @@ def review(
                 ":due": utc_iso(after.due),
                 ":now": utc_iso(now),
                 ":one": 1,
+                ":nw": missed,
             },
         )
     except ClientError as err:
@@ -268,7 +287,9 @@ def review(
             # Everything undo needs to put the card back as it was.
             "fsrsBefore": item["fsrs"],
             "fsrsAfter": json.dumps(after.to_dict()),
-            "lapsed": before.state == State.Review and rating_value == 1,
+            "lapsed": before.state == State.Review and missed,
+            "missed": missed,
+            "needsWorkBefore": bool(item.get("needsWork", False)),
             **({"newOrder": item["newOrder"]} if was_new and "newOrder" in item else {}),
             **({"lastReviewBefore": item["lastReview"]} if "lastReview" in item else {}),
             **({"newDay": local_today(tz_name, now)} if was_new else {}),
@@ -324,6 +345,11 @@ def undo(
     values[":minus"] = -1
     if log.get("lapsed"):
         adds.append("lapses :minus")
+    if log.get("missed"):
+        adds.append("misses :minus")
+    if "needsWorkBefore" in log:
+        sets.append("needsWork = :nwb")
+        values[":nwb"] = bool(log["needsWorkBefore"])
     if was_new:
         # Back to a new card: out of the due index, into the new-card index.
         removes += ["dueKey", "due", "lastReview"]
@@ -375,3 +401,43 @@ def new_card_item(owner_id: str, workspace_id: str, deck_id: str, card_id: str |
     if item is None or notes.card_status(item) != "new":
         return None
     return item
+
+
+def practice(
+    owner_id: str, workspace_id: str, deck_id: str, card_id: str, body: dict[str, Any]
+) -> dict[str, Any]:
+    """Record a Practice answer for "needs work" without touching the schedule.
+    {"again": bool} records an answer; {"again": bool, "undo": true, "needsWorkBefore": bool}
+    takes one back. Returns the card's summary and what needsWork was before."""
+    again = body.get("again")
+    if not isinstance(again, bool):
+        raise ApiError("invalid_rating", 400)
+    undoing = body.get("undo") is True
+    decks.deck_item(owner_id, workspace_id, deck_id)
+    note_id, template = notes.parse_card_id(card_id)
+    key = notes.card_key(workspace_id, deck_id, note_id, template)
+    item = notes.cards_table().get_item(Key={"ownerId": owner_id, "cardKey": key}).get("Item")
+    if item is None:
+        raise ApiError("card_not_found", 404)
+    before = bool(item.get("needsWork", False))
+
+    values: dict[str, Any] = {}
+    if undoing:
+        values[":nw"] = bool(body.get("needsWorkBefore", False))
+        expr = "SET needsWork = :nw"
+        if again and int(item.get("misses", 0)) > 0:
+            expr += " ADD misses :minus"
+            values[":minus"] = -1
+    else:
+        values[":nw"] = again
+        expr = "SET needsWork = :nw" + (" ADD misses :one" if again else "")
+        if again:
+            values[":one"] = 1
+    res = notes.cards_table().update_item(
+        Key={"ownerId": owner_id, "cardKey": key},
+        UpdateExpression=expr,
+        ConditionExpression="attribute_exists(cardKey)",
+        ExpressionAttributeValues=values,
+        ReturnValues="ALL_NEW",
+    )
+    return {"card": notes.public_card(res["Attributes"]), "needsWorkBefore": before}

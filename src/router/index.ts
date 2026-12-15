@@ -79,7 +79,8 @@ const router = createRouter({
       path: '/workspaces/:id/decks/:deckId/practice',
       name: 'practice',
       component: () => import('@/views/StudyView.vue'),
-      props: (route) => ({ ...route.params, practice: true }),
+      // ?weak=1: only the cards that need work.
+      props: (route) => ({ ...route.params, practice: true, weak: route.query.weak === '1' }),
       meta: { requiresAuth: true, immersive: true },
     },
     { path: '/status', name: 'status', component: () => import('@/views/StatusView.vue') },

@@ -730,3 +730,83 @@ def test_grade_settings_follow_the_model(deck, claude, monkeypatch):
     assert sent["model"] == "us.anthropic.claude-haiku-5-5"
     assert sent["output_config"]["effort"] == "low"
     assert "extra_body" not in sent  # newer models take the SDK's API version
+
+
+# ------------------------------------------------------------------ needs work
+
+
+def card_summary(base, note_id, template=0):
+    notes_ = call("GET", f"{base}/notes")[1]["notes"]
+    note = next(n for n in notes_ if n["id"] == note_id)
+    return note["cards"][template]
+
+
+def test_again_in_study_marks_a_card_needs_work_until_answered_right(deck):
+    base, ws, d = deck
+    note = add(base)
+    card_id = f"{note['id']}-0"
+    first = card_summary(base, note["id"])
+    assert first["needsWork"] is False and first["misses"] == 0
+
+    study.review("user-1", ws, d, card_id, {"rating": 1}, NOW)
+    assert card_summary(base, note["id"])["needsWork"] is True
+    assert card_summary(base, note["id"])["misses"] == 1
+
+    later = NOW + timedelta(minutes=2)
+    study.review("user-1", ws, d, card_id, {"rating": 3}, later)
+    summary = card_summary(base, note["id"])
+    assert summary["needsWork"] is False and summary["misses"] == 1
+
+    # Undo puts both back: first the Good, then the Again.
+    study.undo("user-1", ws, d, card_id, {}, later)
+    assert card_summary(base, note["id"])["needsWork"] is True
+    study.undo("user-1", ws, d, card_id, {}, later)
+    summary = card_summary(base, note["id"])
+    assert summary["needsWork"] is False and summary["misses"] == 0
+
+
+def test_practice_records_needs_work_without_changing_the_schedule(deck):
+    base, ws, d = deck
+    note = add(base)
+    card_id = f"{note['id']}-0"
+    path = f"{base}/cards/{card_id}/practice"
+    study.review("user-1", ws, d, card_id, {"rating": 4}, NOW)  # Easy: to review
+    schedule = {k: card_item(ws, d, note["id"])[k] for k in ("fsrs", "due", "reps", "lapses")}
+
+    status, body = call("POST", path, {"again": True})
+    assert status == 200 and body["needsWorkBefore"] is False
+    assert body["card"]["needsWork"] is True and body["card"]["misses"] == 1
+    assert {k: card_item(ws, d, note["id"])[k] for k in schedule} == schedule
+
+    # Got it clears it; undoing that brings it back.
+    assert call("POST", path, {"again": False})[1]["card"]["needsWork"] is False
+    undone = call("POST", path, {"again": False, "undo": True, "needsWorkBefore": True})[1]
+    assert undone["card"]["needsWork"] is True and undone["card"]["misses"] == 1
+    # Undoing the Again takes back the miss too.
+    undone = call("POST", path, {"again": True, "undo": True, "needsWorkBefore": False})[1]
+    assert undone["card"]["needsWork"] is False and undone["card"]["misses"] == 0
+    assert {k: card_item(ws, d, note["id"])[k] for k in schedule} == schedule
+
+    assert call("POST", path, {})[0] == 400
+    assert call("POST", path, {"again": "yes"})[0] == 400
+    assert call("POST", f"{base}/cards/{'a' * 32}-0/practice", {"again": True})[0] == 404
+    assert call("POST", path, {"again": True}, sub="user-2")[0] == 404
+
+
+def test_due_review_cards_come_weakest_first(deck):
+    base, ws, d = deck
+    a, b, c = (add(base, w, w.upper()) for w in ("uno", "dos", "tres"))
+    for n in (a, b, c):
+        study.review("user-1", ws, d, f"{n['id']}-0", {"rating": 4}, NOW)
+    # c: last answer Again (needs work). b: missed twice before, right since.
+    call("POST", f"{base}/cards/{c['id']}-0/practice", {"again": True})
+    for again in (True, True, False):
+        call("POST", f"{base}/cards/{b['id']}-0/practice", {"again": again})
+
+    later = NOW + timedelta(days=365)
+    order = []
+    for _ in range(3):
+        state = study.study_state("user-1", ws, d, None, later)
+        order.append(state["card"]["fields"]["front"])
+        study.review("user-1", ws, d, state["card"]["id"], {"rating": 4}, later)
+    assert order == ["tres", "dos", "uno"]

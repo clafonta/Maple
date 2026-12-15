@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CardStyle, Note, StudyCard } from '../api'
-import { afterPracticeRating, practiceChoices, practiceDeck } from '../practice'
+import { afterPracticeRating, needsWorkCount, practiceChoices, practiceDeck } from '../practice'
 
 let n = 0
 function note(front: string, back = '', style: CardStyle = 'basic'): Note {
@@ -18,7 +18,14 @@ function note(front: string, back = '', style: CardStyle = 'basic'): Note {
     style,
     fields: { front, back },
     tags: [],
-    cards: templates.map((t) => ({ id: `${id}-${t}`, template: t, status: 'new', due: null })),
+    cards: templates.map((t) => ({
+      id: `${id}-${t}`,
+      template: t,
+      status: 'new',
+      due: null,
+      needsWork: false,
+      misses: 0,
+    })),
     createdAt: '',
     updatedAt: '',
   }
@@ -30,7 +37,34 @@ function seq() {
   return () => (x = (x * 9301 + 0.49297) % 1)
 }
 
+/** A one-card note whose card needs work (or not) and has been missed `misses` times. */
+function weakNote(front: string, needsWork: boolean, misses: number): Note {
+  const made = note(front, front.toUpperCase())
+  made.cards = made.cards.map((c) => ({ ...c, needsWork, misses }))
+  return made
+}
+
 describe('practiceDeck', () => {
+  it('puts cards that need work first, most-missed first, then the rest', () => {
+    const notes = [
+      weakNote('known1', false, 0),
+      weakNote('weak1', true, 1),
+      weakNote('known2', false, 3),
+      weakNote('weak3', true, 3),
+      weakNote('known3', false, 0),
+    ]
+    const fronts = practiceDeck(notes, seq()).map((c) => c.fields.front)
+    expect(fronts.slice(0, 2)).toEqual(['weak3', 'weak1'])
+    expect(fronts.slice(2).sort()).toEqual(['known1', 'known2', 'known3'])
+    expect(needsWorkCount(notes)).toBe(2)
+  })
+
+  it('practices only the cards that need work when asked', () => {
+    const notes = [weakNote('a', false, 0), weakNote('b', true, 1), weakNote('c', true, 2)]
+    expect(practiceDeck(notes, seq(), true).map((c) => c.fields.front)).toEqual(['c', 'b'])
+    expect(practiceDeck([weakNote('a', false, 2)], seq(), true)).toEqual([])
+  })
+
   it('has every card once, with the note fields', () => {
     const notes = [
       note('a', '1'),

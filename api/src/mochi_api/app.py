@@ -218,6 +218,13 @@ def grade_answer(event: Event, workspace_id: str, deck_id: str, card_id: str) ->
     )
 
 
+def practice_answer(event: Event, workspace_id: str, deck_id: str, card_id: str) -> Response:
+    owner = user_id(event)
+    return json_response(
+        200, study.practice(owner, workspace_id, deck_id, card_id, json_body(event))
+    )
+
+
 def undo_review(event: Event, workspace_id: str, deck_id: str, card_id: str) -> Response:
     owner = user_id(event)
     state = study.undo(owner, workspace_id, deck_id, card_id, json_body(event))
@@ -265,6 +272,7 @@ PATTERN_ROUTES += [
     ("POST", re.compile(_DECK + r"/cards/(?P<card_id>[^/]+)/review$"), review_card),
     ("POST", re.compile(_DECK + r"/cards/(?P<card_id>[^/]+)/undo$"), undo_review),
     ("POST", re.compile(_DECK + r"/cards/(?P<card_id>[^/]+)/grade$"), grade_answer),
+    ("POST", re.compile(_DECK + r"/cards/(?P<card_id>[^/]+)/practice$"), practice_answer),
 ]
 
 

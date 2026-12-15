@@ -259,6 +259,14 @@ Resources:
             Method: POST
             Auth:
               Authorizer: CognitoJwt
+        PracticeAnswer:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /workspaces/{workspaceId}/decks/{deckId}/cards/{cardId}/practice
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwt
         Any:
           Type: HttpApi
           Properties:

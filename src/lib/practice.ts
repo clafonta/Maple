@@ -1,6 +1,8 @@
-// Practice: run through every card in a deck, shuffled, without touching the schedule.
-// Built in the browser from the notes the API returns; ratings stay here. "Again" puts the
-// card back a few cards later; anything else counts it as known for this run.
+// Practice: run through the cards in a deck without touching the schedule. Built in the
+// browser from the notes the API returns. Cards that need work (last answer Again) come
+// first, most-missed first; the rest follow shuffled. "Again" puts the card back a few cards
+// later; anything else counts it as known for this run. Each answer is also sent to the API
+// to keep "needs work" current.
 
 import type { Note, StudyCard } from './api'
 import { cardFaces, CLOZE } from './cards'
@@ -58,8 +60,12 @@ export function practiceChoices(
   return shuffle([...picked, correct], rng)
 }
 
-/** Every card of every note, shuffled, shaped like the cards the study endpoint returns. */
-export function practiceDeck(notes: Note[], rng: Rng = Math.random): StudyCard[] {
+/**
+ * The cards of every note, shaped like the cards the study endpoint returns: those that need
+ * work first (most-missed first, ties shuffled), then the rest shuffled. `weakOnly` keeps only
+ * the cards that need work.
+ */
+export function practiceDeck(notes: Note[], rng: Rng = Math.random, weakOnly = false): StudyCard[] {
   const cards = notes.flatMap((note) =>
     note.cards.map((c): StudyCard => ({
       ...c,
@@ -70,7 +76,24 @@ export function practiceDeck(notes: Note[], rng: Rng = Math.random): StudyCard[]
       choices: practiceChoices(note, c.template, notes, rng),
     })),
   )
-  return shuffle(cards, rng)
+  // Shuffle, then a stable sort by misses: equally missed cards keep a random order.
+  const weak = shuffle(
+    cards.filter((c) => c.needsWork),
+    rng,
+  ).sort((a, b) => b.misses - a.misses)
+  if (weakOnly) return weak
+  return [
+    ...weak,
+    ...shuffle(
+      cards.filter((c) => !c.needsWork),
+      rng,
+    ),
+  ]
+}
+
+/** How many cards in these notes need work. */
+export function needsWorkCount(notes: Note[]): number {
+  return notes.reduce((sum, n) => sum + n.cards.filter((c) => c.needsWork).length, 0)
 }
 
 /** The queue after rating its first card: Again puts it back a few cards later. */

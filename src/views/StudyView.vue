@@ -4,13 +4,24 @@
 //   Choose - pick from four answers (decks with enough different answers)
 //   Flip   - reveal the answer and rate yourself, as in Anki
 // The server picks the next card and runs FSRS; each rating returns the next state.
-// Practice (the /practice route) runs through every card in the deck, shuffled, in the
-// browser: ratings don't change the schedule, and Again brings a card back a few cards later.
+// Practice (the /practice route) runs through every card in the deck in the browser, cards
+// that need work first: ratings don't change the schedule, and Again brings a card back a few
+// cards later. Each answer still updates "needs work" on the server. ?weak=1 practices only
+// the cards that need work.
 // Full screen and phone-first: the card fills the middle and turns over to show the
 // answer; everything to tap is in the bottom bar, within reach of a thumb.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { LoaderCircle, PartyPopper, RotateCcw, Shuffle, Sparkles, Undo2, X } from '@lucide/vue'
+import {
+  LoaderCircle,
+  PartyPopper,
+  RotateCcw,
+  Shuffle,
+  Sparkles,
+  Target,
+  Undo2,
+  X,
+} from '@lucide/vue'
 import FlashCard from '@/components/FlashCard.vue'
 import {
   ApiError,
@@ -18,6 +29,7 @@ import {
   getDeck,
   getStudy,
   gradeAnswer,
+  practiceAnswer,
   listNotes,
   reviewCard,
   undoReview,
@@ -31,7 +43,7 @@ import { checkAnswer, diffAnswer, normalize, typedRating, type DiffPart } from '
 import { cardFaces, choiceRating, intervalLabel, type TextPart } from '@/lib/cards'
 import { afterPracticeRating, practiceDeck } from '@/lib/practice'
 
-const props = defineProps<{ id: string; deckId: string; practice?: boolean }>()
+const props = defineProps<{ id: string; deckId: string; practice?: boolean; weak?: boolean }>()
 const route = useRoute()
 const router = useRouter()
 
@@ -84,7 +96,25 @@ const continueButton = ref<HTMLButtonElement>()
 // Practice: the cards left in this run, and the queue before each rating (for undo).
 const practiceQueue = ref<StudyCard[]>([])
 const practiceTotal = ref(0)
-const practiceHistory: { queue: StudyCard[]; reviewed: number }[] = []
+const practiceHistory: {
+  queue: StudyCard[]
+  reviewed: number
+  cardId: string
+  again: boolean
+  needsWorkBefore: boolean
+}[] = []
+/** Each card's "needs work" as this run leaves it. */
+const needsWork = ref(new Map<string, boolean>())
+const weakLeft = computed(() => [...needsWork.value.values()].filter(Boolean).length)
+/** Practice answers go to the server one at a time, in order, without holding up the card. */
+let practiceSaves: Promise<unknown> = Promise.resolve()
+function savePractice(cardId: string, body: Parameters<typeof practiceAnswer>[4]) {
+  practiceSaves = practiceSaves
+    .then(() => authed((t) => practiceAnswer(t, props.id, props.deckId, cardId, body)))
+    .catch(() => {
+      error.value = "Couldn't save which cards need work. Your practice still counts here."
+    })
+}
 
 function practiceState(): StudyState {
   return {
@@ -99,6 +129,7 @@ const practiceLink = computed(() => ({
   name: 'practice',
   params: { id: props.id, deckId: props.deckId },
 }))
+const weakPracticeLink = computed(() => ({ ...practiceLink.value, query: { weak: '1' } }))
 
 const deckLink = computed(() => ({ name: 'deck', params: { id: props.id, deckId: props.deckId } }))
 const card = computed(() => state.value?.card ?? null)
@@ -190,12 +221,16 @@ async function load() {
   reviewedCount.value = 0
   try {
     if (props.practice) {
+      await practiceSaves // so a new run sees the last run's answers
       const [d, n] = await Promise.all([
         authed((t) => getDeck(t, props.id, props.deckId)),
         authed((t) => listNotes(t, props.id, props.deckId)),
       ])
       deck.value = d.deck
-      practiceQueue.value = practiceDeck(n.notes)
+      needsWork.value = new Map(
+        n.notes.flatMap((note) => note.cards.map((c) => [c.id, c.needsWork])),
+      )
+      practiceQueue.value = practiceDeck(n.notes, Math.random, props.weak)
       practiceTotal.value = practiceQueue.value.length
       practiceHistory.length = 0
       show(practiceState())
@@ -342,8 +377,18 @@ async function rate(r: Rating) {
   const c = card.value
   if (!c || !revealed.value || rating.value) return
   if (props.practice) {
-    practiceHistory.push({ queue: practiceQueue.value, reviewed: reviewedCount.value })
-    practiceQueue.value = afterPracticeRating(practiceQueue.value, r === 1)
+    const again = r === 1
+    const needsWorkBefore = needsWork.value.get(c.id) ?? false
+    practiceHistory.push({
+      queue: practiceQueue.value,
+      reviewed: reviewedCount.value,
+      cardId: c.id,
+      again,
+      needsWorkBefore,
+    })
+    needsWork.value = new Map(needsWork.value).set(c.id, again)
+    savePractice(c.id, { again })
+    practiceQueue.value = afterPracticeRating(practiceQueue.value, again)
     if (r !== 1) reviewedCount.value += 1
     undoStack.value = [...undoStack.value, c.id].slice(-MAX_UNDO)
     show(practiceState())
@@ -380,6 +425,12 @@ async function undo() {
   if (props.practice) {
     const before = practiceHistory.pop()
     if (!before) return
+    needsWork.value = new Map(needsWork.value).set(before.cardId, before.needsWorkBefore)
+    savePractice(before.cardId, {
+      again: before.again,
+      undo: true,
+      needsWorkBefore: before.needsWorkBefore,
+    })
     practiceQueue.value = before.queue
     reviewedCount.value = before.reviewed
     undoStack.value = undoStack.value.slice(0, -1)
@@ -500,7 +551,7 @@ function formatWhen(iso: string): string {
 
 onMounted(() => window.addEventListener('keydown', onKey))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
-watch(() => [props.id, props.deckId, props.practice], load, { immediate: true })
+watch(() => [props.id, props.deckId, props.practice, props.weak], load, { immediate: true })
 </script>
 
 <template>
@@ -525,7 +576,8 @@ watch(() => [props.id, props.deckId, props.practice], load, { immediate: true })
           class="flex items-center justify-center gap-1.5 text-xs font-medium text-violet-600 tabular-nums dark:text-violet-300"
         >
           <Shuffle class="size-3.5" aria-hidden="true" />
-          Practice · {{ state.counts.review }} left · schedule unchanged
+          {{ weak ? 'Weak cards' : 'Practice' }} · {{ state.counts.review }} left · schedule
+          unchanged
         </p>
         <p
           v-else-if="state && card"
@@ -973,12 +1025,22 @@ watch(() => [props.id, props.deckId, props.practice], load, { immediate: true })
       </span>
       <template v-if="practice">
         <h1 class="mt-5 text-2xl font-semibold">
-          {{ practiceTotal ? 'Practice done' : 'No cards to practice' }}
+          {{
+            practiceTotal ? 'Practice done' : weak ? 'No cards need work' : 'No cards to practice'
+          }}
         </h1>
         <p class="mt-2 max-w-sm text-stone-600 dark:text-stone-400">
           <template v-if="practiceTotal">
-            You went through all {{ practiceTotal }} {{ practiceTotal === 1 ? 'card' : 'cards' }}.
+            You went through {{ weak ? '' : 'all ' }}{{ practiceTotal }} {{ weak ? 'weak ' : ''
+            }}{{ practiceTotal === 1 ? 'card' : 'cards' }}.
+            <template v-if="weakLeft">
+              {{ weakLeft }} still {{ weakLeft === 1 ? 'needs' : 'need' }} work.
+            </template>
+            <template v-else-if="weak">They're all right now.</template>
             Your study schedule didn't change.
+          </template>
+          <template v-else-if="weak">
+            Every card's last answer was right. Cards you answer “Again” show up here.
           </template>
           <template v-else>Add some cards to this deck first.</template>
         </p>
@@ -1009,13 +1071,23 @@ watch(() => [props.id, props.deckId, props.practice], load, { immediate: true })
       <div class="mt-8 flex w-full max-w-xs flex-col gap-2">
         <!-- Run through every card again, without changing the schedule -->
         <button
-          v-if="practice && practiceTotal"
+          v-if="practice && practiceTotal && !(weak && weakLeft === 0)"
           type="button"
           class="inline-flex items-center justify-center gap-2 rounded-2xl bg-butter-400 px-4 py-3.5 text-lg font-semibold text-butter-950 shadow-sm hover:bg-butter-300 dark:bg-butter-300 dark:hover:bg-butter-200"
           @click="load"
         >
-          <RotateCcw class="size-5" aria-hidden="true" /> Practice again
+          <RotateCcw class="size-5" aria-hidden="true" />
+          {{ weak ? 'Practice weak cards again' : 'Practice again' }}
         </button>
+        <!-- After a full run: drill just the ones missed -->
+        <RouterLink
+          v-if="practice && !weak && weakLeft"
+          :to="weakPracticeLink"
+          class="inline-flex items-center justify-center gap-2 rounded-2xl border border-rose-200 px-4 py-3 font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-400/30 dark:text-rose-300 dark:hover:bg-rose-400/10"
+        >
+          <Target class="size-5" aria-hidden="true" /> Practice {{ weakLeft }} weak
+          {{ weakLeft === 1 ? 'card' : 'cards' }}
+        </RouterLink>
         <RouterLink
           v-else-if="!practice && (deck?.cardCount ?? 0) > 0"
           :to="practiceLink"

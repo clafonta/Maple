@@ -261,6 +261,10 @@ export interface CardSummary {
   template: number
   status: CardStatus
   due: string | null
+  /** The last answer, in Study or Practice, was Again. Clears when answered right. */
+  needsWork: boolean
+  /** Every Again ever, to rank weak cards. */
+  misses: number
 }
 
 export interface Note {
@@ -389,6 +393,25 @@ export function undoReview(
   return request<StudyState>(
     `${decksPath(workspaceId, deckId)}/cards/${encodeURIComponent(cardId)}/undo`,
     jsonWithToken(accessToken, 'POST', { tz }),
+    fetchImpl,
+  )
+}
+
+/**
+ * Record a Practice answer for "needs work" (the schedule doesn't change). To take one back,
+ * send the same `again` with `undo` and what needsWork was before.
+ */
+export function practiceAnswer(
+  accessToken: string,
+  workspaceId: string,
+  deckId: string,
+  cardId: string,
+  body: { again: boolean; undo?: boolean; needsWorkBefore?: boolean },
+  fetchImpl: typeof fetch = fetch,
+) {
+  return request<{ card: CardSummary; needsWorkBefore: boolean }>(
+    `${decksPath(workspaceId, deckId)}/cards/${encodeURIComponent(cardId)}/practice`,
+    jsonWithToken(accessToken, 'POST', body),
     fetchImpl,
   )
 }

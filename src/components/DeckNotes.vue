@@ -9,6 +9,7 @@ import {
   Plus,
   Search,
   Shuffle,
+  Target,
   Upload,
 } from '@lucide/vue'
 import {
@@ -21,6 +22,7 @@ import {
 } from '@/lib/api'
 import { authed } from '@/lib/auth'
 import { cardLabel, clozePlain, STYLE_LABELS } from '@/lib/cards'
+import { needsWorkCount } from '@/lib/practice'
 
 const props = defineProps<{ workspaceId: string; deckId: string }>()
 
@@ -50,6 +52,8 @@ async function load() {
 }
 
 const cardTotal = computed(() => notes.value.reduce((sum, n) => sum + n.cards.length, 0))
+/** Cards whose last answer, in Study or Practice, was Again. */
+const weakCount = computed(() => needsWorkCount(notes.value))
 const dueNow = computed(() => {
   const c = study.value?.counts
   return c ? c.new + c.learning + c.review : 0
@@ -97,7 +101,7 @@ watch(() => [props.workspaceId, props.deckId], load, { immediate: true })
           {{ cardTotal }}
         </span>
       </h2>
-      <div v-if="!loading && !loadError" class="flex gap-2">
+      <div v-if="!loading && !loadError" class="flex flex-wrap gap-2 [&>a]:whitespace-nowrap">
         <RouterLink
           v-if="cardTotal > 0"
           :to="{ name: 'study', params: { id: workspaceId, deckId } }"
@@ -119,6 +123,19 @@ watch(() => [props.workspaceId, props.deckId], load, { immediate: true })
         >
           <Shuffle class="size-4" aria-hidden="true" />
           Practice
+        </RouterLink>
+        <RouterLink
+          v-if="weakCount > 0"
+          :to="{ name: 'practice', params: { id: workspaceId, deckId }, query: { weak: '1' } }"
+          class="inline-flex items-center gap-2 rounded-xl border border-rose-200 bg-white px-3.5 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 dark:border-rose-400/30 dark:bg-stone-900 dark:text-rose-300 dark:hover:bg-rose-400/10"
+          title="Practice the cards whose last answer was Again"
+        >
+          <Target class="size-4" aria-hidden="true" />
+          Needs work
+          <span
+            class="rounded-full bg-rose-100 px-1.5 text-xs text-rose-800 dark:bg-rose-400/20 dark:text-rose-200"
+            >{{ weakCount }}</span
+          >
         </RouterLink>
         <RouterLink
           :to="{ name: 'deck-import', params: { id: workspaceId, deckId } }"
@@ -221,19 +238,23 @@ watch(() => [props.workspaceId, props.deckId], load, { immediate: true })
                 class="rounded-md bg-stone-100 px-1.5 py-0.5 text-xs text-stone-600 dark:bg-stone-800 dark:text-stone-300"
                 >{{ tag }}</span
               >
-              <span
-                v-for="card in note.cards"
-                :key="card.id"
-                class="rounded-md px-1.5 py-0.5 text-xs font-medium"
-                :class="STATUS[card.status].cls"
-                :title="cardLabel(note.style, card.template)"
-                >{{
-                  note.style === 'cloze'
-                    ? `${cardLabel(note.style, card.template)} `
-                    : card.template === 1
-                      ? '↺ '
-                      : ''
-                }}{{ STATUS[card.status].label }}</span
+              <template v-for="card in note.cards" :key="card.id"
+                ><span
+                  class="rounded-md px-1.5 py-0.5 text-xs font-medium"
+                  :class="STATUS[card.status].cls"
+                  :title="cardLabel(note.style, card.template)"
+                  >{{
+                    note.style === 'cloze'
+                      ? `${cardLabel(note.style, card.template)} `
+                      : card.template === 1
+                        ? '↺ '
+                        : ''
+                  }}{{ STATUS[card.status].label }}</span
+                ><span
+                  v-if="card.needsWork"
+                  class="rounded-md bg-rose-50 px-1.5 py-0.5 text-xs font-medium text-rose-700 dark:bg-rose-400/10 dark:text-rose-300"
+                  >Needs work</span
+                ></template
               >
               <span class="sr-only">{{ STYLE_LABELS[note.style] }}</span>
             </span>
