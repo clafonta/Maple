@@ -633,9 +633,17 @@ def test_study_can_start_with_a_new_card(deck):
 
     # Ignored once studied, and for bad or foreign IDs.
     assert call("POST", f"{base}/cards/{first_id}/review", {"rating": 3})[0] == 200
-    plain = call("GET", f"{base}/study")
+
+    def timeless(res):
+        # The same state, ignoring the clock: "now" (and anything timed from it) can tick
+        # over a second between two calls.
+        status, body = res
+        card = body["card"] and {k: v for k, v in body["card"].items() if k != "intervals"}
+        return status, {**body, "now": None, "card": card}
+
+    plain = timeless(call("GET", f"{base}/study"))
     for bad in (first_id, "nope", "a" * 32 + "-0", older["cards"][0]["id"].replace("-0", "-7")):
-        assert call("GET", f"{base}/study", query={"first": bad}) == plain
+        assert timeless(call("GET", f"{base}/study", query={"first": bad})) == plain
     assert (
         call("GET", f"{base}/study", query={"first": older["cards"][0]["id"]}, sub="user-2")[0]
         == 404
