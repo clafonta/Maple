@@ -232,8 +232,9 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
         @cancel="confirmingReset = false"
       >
         <p>
-          Mochi forgets which cards you've missed in this deck, so Study stops putting them first
-          and every card starts even.
+          Mochi forgets which cards you've missed and which you keep getting right in this deck.
+          Study stops putting missed cards first, and no card sits a round out: every card starts
+          even.
         </p>
         <ul
           v-if="weakCount || missTotal"

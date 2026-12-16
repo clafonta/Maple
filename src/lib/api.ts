@@ -259,6 +259,8 @@ export interface CardSummary {
   needsWork: boolean
   /** Every Again ever, to rank weak cards. */
   misses: number
+  /** Right answers in a row since the last Again; long streaks sit some rounds out. */
+  streak: number
 }
 
 export interface Note {
@@ -373,10 +375,10 @@ export function answerCard(
   workspaceId: string,
   deckId: string,
   cardId: string,
-  body: { again: boolean; undo?: boolean; needsWorkBefore?: boolean },
+  body: { again: boolean; undo?: boolean; needsWorkBefore?: boolean; streakBefore?: number },
   fetchImpl: typeof fetch = fetch,
 ) {
-  return request<{ card: CardSummary; needsWorkBefore: boolean }>(
+  return request<{ card: CardSummary; needsWorkBefore: boolean; streakBefore: number }>(
     `${decksPath(workspaceId, deckId)}/cards/${encodeURIComponent(cardId)}/answer`,
     jsonWithToken(accessToken, 'POST', body),
     fetchImpl,

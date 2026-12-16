@@ -2,6 +2,8 @@
 // those that need work (last answer Again) first, most-missed first, then the rest shuffled.
 // "Again" puts the card back a few cards later; "Got it" counts it as known for this round.
 // Each answer is also sent to the API to keep "needs work" current. There is no schedule.
+// Cards answered right several times in a row sit some rounds out (skipKnown), so the time
+// goes to the cards that are missed.
 
 import type { Note, StudyCard } from './api'
 import { cardFaces, CLOZE } from './cards'
@@ -9,6 +11,11 @@ import { cardFaces, CLOZE } from './cards'
 export const CHOICES = 4
 /** "Again" puts the card back this many cards later (or last, if fewer are left). */
 export const AGAIN_GAP = 3
+
+/** Right answers in a row before a card starts sitting some rounds out. */
+export const KNOWN_STREAK = 3
+/** A round shows at least this many cards (or the whole deck, if smaller). */
+export const MIN_ROUND = 5
 
 type Rng = () => number
 
@@ -105,4 +112,37 @@ export function requeue(queue: StudyCard[], again: boolean): StudyCard[] {
 export function startWith(queue: StudyCard[], cardId: string | undefined): StudyCard[] {
   const card = cardId ? queue.find((c) => c.id === cardId) : undefined
   return card ? [card, ...queue.filter((c) => c !== card)] : queue
+}
+
+/**
+ * The chance a card is shown in a round: always, until KNOWN_STREAK right answers in a row;
+ * then 1 in 2, 1 in 3, 1 in 4, and at most 1 in 5 rounds for the longest streaks. A miss sets
+ * the streak back to 0, so the card is shown every round again.
+ */
+export function showChance(streak: number): number {
+  if (streak < KNOWN_STREAK) return 1
+  return 1 / Math.min(streak - KNOWN_STREAK + 2, 5)
+}
+
+/**
+ * Leave some well-known cards out of a round, by chance (showChance). Keeps the queue's order.
+ * If that leaves fewer than MIN_ROUND cards, the skipped cards with the shortest streaks come
+ * back, at the end. Returns the round and the cards skipped.
+ */
+export function skipKnown(
+  queue: StudyCard[],
+  rng: Rng = Math.random,
+): { round: StudyCard[]; skipped: StudyCard[] } {
+  const round: StudyCard[] = []
+  let skipped: StudyCard[] = []
+  for (const card of queue) (rng() < showChance(card.streak) ? round : skipped).push(card)
+  const short = Math.min(MIN_ROUND, queue.length) - round.length
+  if (short > 0) {
+    const back = shuffle(skipped, rng)
+      .sort((a, b) => a.streak - b.streak)
+      .slice(0, short)
+    round.push(...back)
+    skipped = skipped.filter((c) => !back.includes(c))
+  }
+  return { round, skipped }
 }

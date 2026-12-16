@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import type { CardStyle, Note, StudyCard } from '../api'
-import { cardChoices, needsWorkCount, requeue, startWith, studyDeck } from '../study'
+import {
+  cardChoices,
+  MIN_ROUND,
+  needsWorkCount,
+  requeue,
+  showChance,
+  skipKnown,
+  startWith,
+  studyDeck,
+} from '../study'
 
 let n = 0
 function note(front: string, back = '', style: CardStyle = 'basic'): Note {
@@ -23,6 +32,7 @@ function note(front: string, back = '', style: CardStyle = 'basic'): Note {
       template: t,
       needsWork: false,
       misses: 0,
+      streak: 0,
     })),
     createdAt: '',
     updatedAt: '',
@@ -140,5 +150,39 @@ describe('startWith', () => {
     expect(startWith(queue, last).map((c) => c.id)).toEqual([last, queue[0]!.id, queue[1]!.id])
     expect(startWith(queue, 'nope')).toBe(queue)
     expect(startWith(queue, undefined)).toBe(queue)
+  })
+})
+
+describe('skipping well-known cards', () => {
+  /** A deck of cards with these streaks, in this order. */
+  const withStreaks = (streaks: number[]) =>
+    studyDeck(
+      streaks.map((_, i) => note(`q${i}`, `a${i}`)),
+      () => 0, // no shuffle: keep the order
+    ).map((c, i) => ({ ...c, streak: streaks[i]! }))
+
+  it('shows a card every round until 3 right in a row, then less and less often', () => {
+    expect([0, 1, 2].map(showChance)).toEqual([1, 1, 1])
+    expect([3, 4, 5, 6, 50].map(showChance)).toEqual([1 / 2, 1 / 3, 1 / 4, 1 / 5, 1 / 5])
+  })
+
+  it('leaves out known cards that lose the draw, keeping the order', () => {
+    const deck = withStreaks([0, 0, 0, 0, 0, 5, 3, 0])
+    // Draws: 0.9 for every card, so only cards shown every round stay.
+    const { round, skipped } = skipKnown(deck, () => 0.9)
+    expect(round.map((c) => c.id)).toEqual(deck.filter((c) => c.streak < 3).map((c) => c.id))
+    expect(skipped.map((c) => c.streak)).toEqual([5, 3])
+    // A low draw shows everything.
+    expect(skipKnown(deck, () => 0.1).skipped).toEqual([])
+  })
+
+  it('keeps at least a few cards in a round, bringing back the shortest streaks', () => {
+    const deck = withStreaks([9, 4, 3, 7, 3, 3, 8])
+    const { round, skipped } = skipKnown(deck, () => 0.99)
+    expect(round).toHaveLength(MIN_ROUND)
+    expect(round.map((c) => c.streak).sort()).toEqual([3, 3, 3, 4, 7])
+    expect(skipped.map((c) => c.streak).sort()).toEqual([8, 9])
+    // A deck smaller than MIN_ROUND is always shown whole.
+    expect(skipKnown(withStreaks([9, 9]), () => 0.99).round).toHaveLength(2)
   })
 })

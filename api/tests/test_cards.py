@@ -129,6 +129,7 @@ def test_basic_note_makes_one_card_and_reversed_two(deck):
         "template": 0,
         "needsWork": False,
         "misses": 0,
+        "streak": 0,
     }
     rev = add(
         base, "comer", "to eat", style="basic_reversed", tags=["food", "verbs  irregular", "Food"]
@@ -509,3 +510,23 @@ def test_reset_clears_needs_work_and_misses_for_one_deck_only(deck):
 
     assert call("POST", f"{base}/reset") == (200, {"cleared": 0})
     assert call("POST", f"{base}/reset", sub="user-2")[0] == 404
+
+
+def test_streak_counts_right_answers_in_a_row(deck):
+    base, *_ = deck
+    note = add(base)
+    path = f"{base}/cards/{note['id']}-0/answer"
+    for n in (1, 2, 3):
+        body = call("POST", path, {"again": False})[1]
+        assert body["card"]["streak"] == n and body["streakBefore"] == n - 1
+    # A miss starts it over; undoing the miss brings the streak back.
+    body = call("POST", path, {"again": True})[1]
+    assert body["card"]["streak"] == 0 and body["streakBefore"] == 3
+    undo = {"again": True, "undo": True, "needsWorkBefore": False, "streakBefore": 3}
+    assert call("POST", path, undo)[1]["card"]["streak"] == 3
+    bad = {"again": True, "undo": True, "needsWorkBefore": False, "streakBefore": -1}
+    assert call("POST", path, bad)[0] == 400
+
+    # Reset forgets the streak too.
+    assert call("POST", f"{base}/reset") == (200, {"cleared": 1})
+    assert card_summary(base, note["id"])["streak"] == 0

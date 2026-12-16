@@ -5,7 +5,9 @@
 //   Choose - pick from four answers (decks with enough different answers)
 //   Flip   - reveal the answer and say whether you knew it
 // "Again" brings a card back a few cards later and marks it as needing work; "Got it" clears
-// that. There is no schedule: the round runs in the browser, and each answer is saved so the
+// that. Cards answered right several times in a row sit some rounds out (skipKnown in
+// lib/study), so the round spends its time on the cards that are missed; "Study every card"
+// on the done screen brings them back for one round. There is no schedule: the round runs in the browser, and each answer is saved so the
 // deck knows which cards need work (Reset, in the deck's ⋮ menu, forgets it). ?weak=1
 // studies only the cards that need work; ?first=<cardId> starts with that card (Study now,
 // after adding it).
@@ -29,7 +31,7 @@ import {
 import { authed } from '@/lib/auth'
 import { checkAnswer, diffAnswer, normalize, type DiffPart } from '@/lib/answer'
 import { cardFaces, type TextPart } from '@/lib/cards'
-import { requeue, startWith, studyDeck } from '@/lib/study'
+import { requeue, skipKnown, studyDeck } from '@/lib/study'
 
 const props = defineProps<{ id: string; deckId: string; weak?: boolean }>()
 const route = useRoute()
@@ -80,17 +82,24 @@ const continueButton = ref<HTMLButtonElement>()
 // The round: the cards left, and what each answer changed (for undo).
 const queue = ref<StudyCard[]>([])
 const roundTotal = ref(0)
+/** Well-known cards left out of this round. */
+const skippedCount = ref(0)
+/** The next round shows every card, skipping none (asked for on the done screen). */
+const everyCard = ref(false)
 const history: {
   queue: StudyCard[]
   done: number
   cardId: string
   again: boolean
   needsWorkBefore: boolean
+  streakBefore: number
 }[] = []
 const MAX_UNDO = 50
 /** Each card's "needs work" as this round leaves it. */
 const needsWork = ref(new Map<string, boolean>())
 const weakLeft = computed(() => [...needsWork.value.values()].filter(Boolean).length)
+/** Each card's right answers in a row, as this round leaves it (for undo). */
+const streaks = new Map<string, number>()
 /** Answers go to the server one at a time, in order, without holding up the card. */
 let saves: Promise<unknown> = Promise.resolve()
 function saveAnswer(cardId: string, body: Parameters<typeof answerCard>[4]) {
@@ -217,7 +226,17 @@ function startRound(first?: string) {
   needsWork.value = new Map(
     notes.value.flatMap((note) => note.cards.map((c) => [c.id, c.needsWork])),
   )
-  queue.value = startWith(studyDeck(notes.value, Math.random, props.weak), first)
+  streaks.clear()
+  for (const note of notes.value) for (const c of note.cards) streaks.set(c.id, c.streak)
+  const all = studyDeck(notes.value, Math.random, props.weak)
+  // Study now: the card just added leads, and is never skipped.
+  const lead = first ? all.find((c) => c.id === first) : undefined
+  const rest = all.filter((c) => c !== lead)
+  const pick =
+    props.weak || everyCard.value ? { round: rest, skipped: [] } : skipKnown(rest, Math.random)
+  everyCard.value = false
+  queue.value = lead ? [lead, ...pick.round] : pick.round
+  skippedCount.value = pick.skipped.length
   roundTotal.value = queue.value.length
   history.length = 0
   canUndo.value = false
@@ -345,9 +364,18 @@ function answer(again: boolean) {
   const c = card.value
   if (!c || !revealed.value) return
   const needsWorkBefore = needsWork.value.get(c.id) ?? false
-  history.push({ queue: queue.value, done: doneCount.value, cardId: c.id, again, needsWorkBefore })
+  const streakBefore = streaks.get(c.id) ?? 0
+  history.push({
+    queue: queue.value,
+    done: doneCount.value,
+    cardId: c.id,
+    again,
+    needsWorkBefore,
+    streakBefore,
+  })
   if (history.length > MAX_UNDO) history.shift()
   needsWork.value = new Map(needsWork.value).set(c.id, again)
+  streaks.set(c.id, again ? 0 : streakBefore + 1)
   saveAnswer(c.id, { again })
   queue.value = requeue(queue.value, again)
   if (!again) doneCount.value += 1
@@ -355,15 +383,23 @@ function answer(again: boolean) {
   showNext()
 }
 
+/** One round with every card, the well-known ones included. */
+function studyEveryCard() {
+  everyCard.value = true
+  void load()
+}
+
 const canUndo = ref(false)
 function undo() {
   const before = history.pop()
   if (!before) return
   needsWork.value = new Map(needsWork.value).set(before.cardId, before.needsWorkBefore)
+  streaks.set(before.cardId, before.streakBefore)
   saveAnswer(before.cardId, {
     again: before.again,
     undo: true,
     needsWorkBefore: before.needsWorkBefore,
+    streakBefore: before.streakBefore,
   })
   queue.value = before.queue
   doneCount.value = before.done
@@ -465,7 +501,12 @@ watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
           v-if="phase === 'studying' && card"
           class="text-xs font-medium text-stone-500 tabular-nums dark:text-stone-400"
         >
-          {{ weak ? 'Weak cards' : 'Studying' }} · {{ queue.length }} left
+          {{ weak ? 'Weak cards' : 'Studying' }} · {{ queue.length }} left<span
+            v-if="skippedCount"
+            :title="`${skippedCount} ${skippedCount === 1 ? 'card' : 'cards'} you keep getting right ${skippedCount === 1 ? 'sits' : 'sit'} this round out`"
+          >
+            · {{ skippedCount }} known skipped</span
+          >
         </p>
       </div>
       <button
@@ -884,8 +925,15 @@ watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
       </h1>
       <p class="mt-2 max-w-sm text-stone-600 dark:text-stone-400">
         <template v-if="roundTotal">
-          You went through {{ weak ? '' : 'all ' }}{{ roundTotal }} {{ weak ? 'weak ' : ''
-          }}{{ roundTotal === 1 ? 'card' : 'cards' }}.
+          <template v-if="skippedCount">
+            You went through {{ roundTotal }} of {{ roundTotal + skippedCount }} cards. The other
+            {{ skippedCount }} {{ skippedCount === 1 ? 'is one' : 'are ones' }} you keep getting
+            right, so {{ skippedCount === 1 ? 'it sat' : 'they sat' }} this round out.
+          </template>
+          <template v-else>
+            You went through {{ weak ? '' : 'all ' }}{{ roundTotal }} {{ weak ? 'weak ' : ''
+            }}{{ roundTotal === 1 ? 'card' : 'cards' }}.
+          </template>
           <template v-if="weakLeft">
             {{ weakLeft }} still {{ weakLeft === 1 ? 'needs' : 'need' }} work.
           </template>
@@ -928,7 +976,17 @@ watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
           @click="load"
         >
           <RotateCcw class="size-5" aria-hidden="true" />
-          {{ weak ? 'Study weak cards again' : 'Study all cards again' }}
+          {{
+            weak ? 'Study weak cards again' : skippedCount ? 'Study again' : 'Study all cards again'
+          }}
+        </button>
+        <button
+          v-if="!weak && skippedCount"
+          type="button"
+          class="rounded-2xl px-4 py-3 font-semibold text-stone-600 hover:bg-butter-100 hover:text-stone-900 dark:text-stone-300 dark:hover:bg-stone-800 dark:hover:text-stone-100"
+          @click="studyEveryCard"
+        >
+          Study every card, known ones too
         </button>
         <RouterLink
           :to="deckLink"

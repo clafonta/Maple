@@ -9,7 +9,7 @@ A note holds the fields (Front, Back), tags and a card style; the style decides 
 Tables (keyed by owner, so every read is scoped to the signed-in user):
   notes    (ownerId, noteKey "<ws>#<deck>#<note>")
   cards    (ownerId, cardKey "<ws>#<deck>#<note>#<template>"), with needsWork (the last
-           answer was Again) and misses (every Again)
+           answer was Again), misses (every Again) and streak (right answers in a row)
   reviews  (ownerId, logKey "<cardKey>#<reviewed at>"): rating history from when Mochi
            scheduled reviews. Nothing is added any more; a card's entries are deleted with it.
 Cards made back then also carry FSRS fields (fsrs, due, dueKey, newKey, ...) and sit in the
@@ -173,6 +173,8 @@ def public_card(item: dict[str, Any]) -> dict[str, Any]:
         # The last answer was Again; misses counts every Again.
         "needsWork": bool(item.get("needsWork", False)),
         "misses": int(item.get("misses", 0)),
+        # Right answers in a row since the last Again.
+        "streak": int(item.get("streak", 0)),
     }
 
 
@@ -207,6 +209,7 @@ def new_card_item(
         "template": template,
         "needsWork": False,
         "misses": 0,
+        "streak": 0,
         "createdAt": now,
     }
 
