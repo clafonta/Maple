@@ -1,47 +1,24 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import {
-  GraduationCap,
-  LoaderCircle,
-  NotebookPen,
-  Plus,
-  Search,
-  Shuffle,
-  Target,
-} from '@lucide/vue'
-import {
-  errorMessage,
-  getStudy,
-  listNotes,
-  type CardStatus,
-  type Note,
-  type StudyState,
-} from '@/lib/api'
+import { GraduationCap, LoaderCircle, NotebookPen, Plus, Search, Target } from '@lucide/vue'
+import { errorMessage, listNotes, type Note } from '@/lib/api'
 import { authed } from '@/lib/auth'
 import { cardLabel, clozePlain, STYLE_LABELS } from '@/lib/cards'
-import { needsWorkCount } from '@/lib/practice'
+import { needsWorkCount } from '@/lib/study'
 
 const props = defineProps<{ workspaceId: string; deckId: string }>()
 
 const notes = ref<Note[]>([])
-const study = ref<StudyState | null>(null)
 const loading = ref(true)
 const loadError = ref('')
 const filter = ref('')
-
-const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
 
 async function load() {
   loading.value = true
   loadError.value = ''
   try {
-    const [n, s] = await Promise.all([
-      authed((t) => listNotes(t, props.workspaceId, props.deckId)),
-      authed((t) => getStudy(t, props.workspaceId, props.deckId, tz)),
-    ])
-    notes.value = n.notes
-    study.value = s
+    notes.value = (await authed((t) => listNotes(t, props.workspaceId, props.deckId))).notes
   } catch (err) {
     loadError.value = errorMessage(err)
   } finally {
@@ -50,12 +27,8 @@ async function load() {
 }
 
 const cardTotal = computed(() => notes.value.reduce((sum, n) => sum + n.cards.length, 0))
-/** Cards whose last answer, in Study or Practice, was Again. */
+/** Cards whose last answer was Again. */
 const weakCount = computed(() => needsWorkCount(notes.value))
-const dueNow = computed(() => {
-  const c = study.value?.counts
-  return c ? c.new + c.learning + c.review : 0
-})
 
 const shown = computed(() => {
   const q = filter.value.trim().toLowerCase()
@@ -67,25 +40,6 @@ const shown = computed(() => {
       n.tags.some((t) => t.toLowerCase().includes(q)),
   )
 })
-
-const STATUS: Record<CardStatus, { label: string; cls: string }> = {
-  new: {
-    label: 'New',
-    cls: 'bg-sky-50 text-sky-700 dark:bg-sky-400/10 dark:text-sky-300',
-  },
-  learning: {
-    label: 'Learning',
-    cls: 'bg-rose-50 text-rose-700 dark:bg-rose-400/10 dark:text-rose-300',
-  },
-  relearning: {
-    label: 'Relearning',
-    cls: 'bg-rose-50 text-rose-700 dark:bg-rose-400/10 dark:text-rose-300',
-  },
-  review: {
-    label: 'Review',
-    cls: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-400/10 dark:text-emerald-300',
-  },
-}
 
 watch(() => [props.workspaceId, props.deckId], load, { immediate: true })
 </script>
@@ -107,26 +61,12 @@ watch(() => [props.workspaceId, props.deckId], load, { immediate: true })
         >
           <GraduationCap class="size-4" aria-hidden="true" />
           Study
-          <span
-            v-if="dueNow"
-            class="rounded-full bg-butter-400 px-1.5 text-xs text-butter-950 dark:bg-butter-300"
-            >{{ dueNow }}</span
-          >
-        </RouterLink>
-        <RouterLink
-          v-if="cardTotal > 0"
-          :to="{ name: 'practice', params: { id: workspaceId, deckId } }"
-          class="inline-flex items-center gap-2 rounded-xl border border-butter-300 bg-white px-3.5 py-2 text-sm font-semibold text-stone-800 transition hover:bg-butter-50 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100 dark:hover:bg-stone-800"
-          title="Run through every card, shuffled, without changing when they're due"
-        >
-          <Shuffle class="size-4" aria-hidden="true" />
-          Practice
         </RouterLink>
         <RouterLink
           v-if="weakCount > 0"
-          :to="{ name: 'practice', params: { id: workspaceId, deckId }, query: { weak: '1' } }"
+          :to="{ name: 'study', params: { id: workspaceId, deckId }, query: { weak: '1' } }"
           class="inline-flex items-center gap-2 rounded-xl border border-rose-200 bg-white px-3.5 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 dark:border-rose-400/30 dark:bg-stone-900 dark:text-rose-300 dark:hover:bg-rose-400/10"
-          title="Practice the cards whose last answer was Again"
+          title="Study the cards whose last answer was Again"
         >
           <Target class="size-4" aria-hidden="true" />
           Needs work
@@ -170,7 +110,7 @@ watch(() => [props.workspaceId, props.deckId], load, { immediate: true })
       </span>
       <h3 class="mt-4 font-semibold">No cards yet</h3>
       <p class="mt-1 max-w-sm text-sm text-stone-500 dark:text-stone-400">
-        Write a question on the front and the answer on the back. Mochi schedules the reviews.
+        Write a question on the front and the answer on the back, then tap Study.
       </p>
       <RouterLink
         :to="{ name: 'note-new', params: { id: workspaceId, deckId } }"
@@ -225,20 +165,16 @@ watch(() => [props.workspaceId, props.deckId], load, { immediate: true })
               >
               <template v-for="card in note.cards" :key="card.id"
                 ><span
-                  class="rounded-md px-1.5 py-0.5 text-xs font-medium"
-                  :class="STATUS[card.status].cls"
-                  :title="cardLabel(note.style, card.template)"
+                  v-if="card.needsWork"
+                  class="rounded-md bg-rose-50 px-1.5 py-0.5 text-xs font-medium text-rose-700 dark:bg-rose-400/10 dark:text-rose-300"
+                  :title="`${cardLabel(note.style, card.template)}: the last answer was Again`"
                   >{{
                     note.style === 'cloze'
                       ? `${cardLabel(note.style, card.template)} `
                       : card.template === 1
                         ? '↺ '
                         : ''
-                  }}{{ STATUS[card.status].label }}</span
-                ><span
-                  v-if="card.needsWork"
-                  class="rounded-md bg-rose-50 px-1.5 py-0.5 text-xs font-medium text-rose-700 dark:bg-rose-400/10 dark:text-rose-300"
-                  >Needs work</span
+                  }}Needs work</span
                 ></template
               >
               <span class="sr-only">{{ STYLE_LABELS[note.style] }}</span>

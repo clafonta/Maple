@@ -77,13 +77,6 @@ export function checkAnswer(typed: string, answer: string): { verdict: Verdict; 
   return { verdict: best.verdict, target: best.target }
 }
 
-/** FSRS rating for a typed answer: right is Good (Easy when quick), close is Hard, wrong Again. */
-export function typedRating(verdict: Verdict, elapsedMs: number, quickMs = 8000): 1 | 2 | 3 | 4 {
-  if (verdict === 'wrong') return 1
-  if (verdict === 'close') return 2
-  return elapsedMs <= quickMs ? 4 : 3
-}
-
 export interface DiffPart {
   text: string
   /** same: typed correctly; extra: typed but not in the answer; missing: in the answer, not typed. */

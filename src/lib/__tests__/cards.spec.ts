@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   cardFaces,
-  choiceRating,
   clozeAnswer,
   clozeNumbers,
   clozeParts,
   clozePlain,
-  intervalLabel,
   nextClozeNumber,
   noteTemplates,
   parseTags,
@@ -63,26 +61,4 @@ it('noteTemplates follows the style', () => {
 it('parseTags splits on whitespace and drops duplicates ignoring case', () => {
   expect(parseTags('  verbs  food Verbs\nirregular ')).toEqual(['verbs', 'food', 'irregular'])
   expect(parseTags('')).toEqual([])
-})
-
-describe('intervalLabel', () => {
-  const t0 = '2026-12-14T17:00:00Z'
-  const at = (minutes: number) => new Date(Date.parse(t0) + minutes * 60_000).toISOString()
-  it.each([
-    [0.5, '<1m'],
-    [1, '1m'],
-    [10, '10m'],
-    [180, '3h'],
-    [60 * 24 * 4, '4d'],
-    [60 * 24 * 61, '2mo'],
-    [60 * 24 * 548, '1.5y'],
-  ])('%s minutes -> %s', (minutes, label) => {
-    expect(intervalLabel(t0, at(minutes))).toBe(label)
-  })
-})
-
-it('choiceRating: wrong is Again, right is Good, quick and right is Easy', () => {
-  expect(choiceRating(false, 1000)).toBe(1)
-  expect(choiceRating(true, 12_000)).toBe(3)
-  expect(choiceRating(true, 3000)).toBe(4)
 })

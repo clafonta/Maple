@@ -195,22 +195,6 @@ def delete_note(event: Event, workspace_id: str, deck_id: str, note_id: str) -> 
     return json_response(200, {"status": "deleted"})
 
 
-def get_study(event: Event, workspace_id: str, deck_id: str) -> Response:
-    query = event.get("queryStringParameters") or {}
-    owner = user_id(event)
-    # ?first=<cardId>: "Study now" after adding a card starts with that card.
-    first = study.new_card_item(owner, workspace_id, deck_id, query.get("first"))
-    return json_response(
-        200, study.study_state(owner, workspace_id, deck_id, query.get("tz"), first=first)
-    )
-
-
-def review_card(event: Event, workspace_id: str, deck_id: str, card_id: str) -> Response:
-    owner = user_id(event)
-    state = study.review(owner, workspace_id, deck_id, card_id, json_body(event))
-    return json_response(200, state)
-
-
 def grade_answer(event: Event, workspace_id: str, deck_id: str, card_id: str) -> Response:
     owner = user_id(event)
     return json_response(
@@ -218,17 +202,13 @@ def grade_answer(event: Event, workspace_id: str, deck_id: str, card_id: str) ->
     )
 
 
-def practice_answer(event: Event, workspace_id: str, deck_id: str, card_id: str) -> Response:
+def answer_card(event: Event, workspace_id: str, deck_id: str, card_id: str) -> Response:
     owner = user_id(event)
-    return json_response(
-        200, study.practice(owner, workspace_id, deck_id, card_id, json_body(event))
-    )
+    return json_response(200, study.answer(owner, workspace_id, deck_id, card_id, json_body(event)))
 
 
-def undo_review(event: Event, workspace_id: str, deck_id: str, card_id: str) -> Response:
-    owner = user_id(event)
-    state = study.undo(owner, workspace_id, deck_id, card_id, json_body(event))
-    return json_response(200, state)
+def reset_deck(event: Event, workspace_id: str, deck_id: str) -> Response:
+    return json_response(200, study.reset(user_id(event), workspace_id, deck_id))
 
 
 ROUTES: dict[tuple[str, str], Route] = {
@@ -268,11 +248,9 @@ PATTERN_ROUTES += [
     ("GET", re.compile(_DECK + r"/notes/(?P<note_id>[^/]+)$"), get_note),
     ("PATCH", re.compile(_DECK + r"/notes/(?P<note_id>[^/]+)$"), update_note),
     ("DELETE", re.compile(_DECK + r"/notes/(?P<note_id>[^/]+)$"), delete_note),
-    ("GET", re.compile(_DECK + r"/study$"), get_study),
-    ("POST", re.compile(_DECK + r"/cards/(?P<card_id>[^/]+)/review$"), review_card),
-    ("POST", re.compile(_DECK + r"/cards/(?P<card_id>[^/]+)/undo$"), undo_review),
+    ("POST", re.compile(_DECK + r"/reset$"), reset_deck),
     ("POST", re.compile(_DECK + r"/cards/(?P<card_id>[^/]+)/grade$"), grade_answer),
-    ("POST", re.compile(_DECK + r"/cards/(?P<card_id>[^/]+)/practice$"), practice_answer),
+    ("POST", re.compile(_DECK + r"/cards/(?P<card_id>[^/]+)/answer$"), answer_card),
 ]
 
 

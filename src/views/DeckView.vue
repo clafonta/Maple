@@ -59,7 +59,7 @@ async function load() {
   }
 }
 
-async function save(fields: { name: string; description: string; newPerDay?: number }) {
+async function save(fields: { name: string; description: string }) {
   saving.value = true
   editError.value = ''
   try {
@@ -132,7 +132,6 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
           submit-label="Save"
           :initial-name="deck.name"
           :initial-description="deck.description"
-          :initial-new-per-day="deck.newPerDay"
           :busy="saving"
           :error="editError"
           @submit="save"
@@ -161,17 +160,9 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
         >
           {{ deck.description }}
         </p>
-        <p class="mt-2 text-sm text-stone-500 dark:text-stone-400">
-          {{
-            deck.newPerDay === 0
-              ? 'New cards paused'
-              : `${deck.newPerDay.toLocaleString()} new ${deck.newPerDay === 1 ? 'card' : 'cards'} a day`
-          }}
-        </p>
       </div>
 
-      <!-- Reloads when the new-card limit changes, so the Study count is current. -->
-      <DeckNotes :key="deck.newPerDay" :workspace-id="id" :deck-id="deckId" />
+      <DeckNotes :workspace-id="id" :deck-id="deckId" />
     </template>
   </div>
 </template>

@@ -8,17 +8,16 @@ A note holds the fields (Front, Back), tags and a card style; the style decides 
 
 Tables (keyed by owner, so every read is scoped to the signed-in user):
   notes    (ownerId, noteKey "<ws>#<deck>#<note>")
-  cards    (ownerId, cardKey "<ws>#<deck>#<note>#<template>"), with two sparse indexes:
-             byNew (newKey "<owner>#<ws>#<deck>", newOrder) while never reviewed:
-             front cards first, then reverse cards, each in the order added
-             byDue (dueKey "<owner>#<ws>#<deck>", due) once reviewed
-  reviews  (ownerId, logKey "<cardKey>#<reviewed at>")
-Each card's FSRS state is stored as JSON in `fsrs` (fsrs.Card.to_dict()).
+  cards    (ownerId, cardKey "<ws>#<deck>#<note>#<template>"), with needsWork (the last
+           answer was Again) and misses (every Again)
+  reviews  (ownerId, logKey "<cardKey>#<reviewed at>"): rating history from when Mochi
+           scheduled reviews. Nothing is added any more; a card's entries are deleted with it.
+Cards made back then also carry FSRS fields (fsrs, due, dueKey, newKey, ...) and sit in the
+byDue and byNew indexes; nothing reads them now.
 """
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import uuid
@@ -27,7 +26,6 @@ from functools import cache
 from typing import Any
 
 from boto3.dynamodb.conditions import Key
-from fsrs import Card, State
 
 from mochi_api import cloze, decks
 from mochi_api.accounts import now_iso
@@ -168,28 +166,11 @@ def card_key(workspace_id: str, deck_id: str, note_id: str, template: int) -> st
     return f"{prefix(workspace_id, deck_id)}{note_id}#{template}"
 
 
-def fsrs_card(item: dict[str, Any]) -> Card:
-    return Card.from_dict(json.loads(item["fsrs"]))
-
-
-def card_status(item: dict[str, Any]) -> str:
-    """new, learning, relearning or review."""
-    card = fsrs_card(item)
-    if card.last_review is None:
-        return "new"
-    return {State.Learning: "learning", State.Review: "review", State.Relearning: "relearning"}[
-        card.state
-    ]
-
-
 def public_card(item: dict[str, Any]) -> dict[str, Any]:
-    status = card_status(item)
     return {
         "id": f"{item['noteId']}-{item['template']}",
         "template": int(item["template"]),
-        "status": status,
-        "due": None if status == "new" else item.get("due"),
-        # Last answer (Study or Practice) was Again; misses counts every Again.
+        # The last answer was Again; misses counts every Again.
         "needsWork": bool(item.get("needsWork", False)),
         "misses": int(item.get("misses", 0)),
     }
@@ -210,14 +191,13 @@ def public_note(item: dict[str, Any], card_items: list[dict[str, Any]]) -> dict[
 
 
 def order_stamp() -> str:
-    """Microsecond UTC time, so cards added in the same second keep their order."""
+    """Microsecond UTC time, so notes added in the same second keep their order."""
     return datetime.now(UTC).isoformat(timespec="microseconds")
 
 
 def new_card_item(
     owner_id: str, workspace_id: str, deck_id: str, note_id: str, template: int, now: str
 ) -> dict[str, Any]:
-    fresh = Card()
     return {
         "ownerId": owner_id,
         "cardKey": card_key(workspace_id, deck_id, note_id, template),
@@ -225,14 +205,8 @@ def new_card_item(
         "deckId": deck_id,
         "noteId": note_id,
         "template": template,
-        "fsrs": json.dumps(fresh.to_dict()),
-        "reps": 0,
-        "lapses": 0,
-        # Sparse index for new cards, in the order they were added.
-        "newKey": deck_partition(owner_id, workspace_id, deck_id),
-        # Front cards before reverse cards, so a note's two cards aren't studied back to back.
-        # (zero-padded so cloze card 10 sorts after card 2)
-        "newOrder": f"{template:03d}#{order_stamp()}#{note_id}",
+        "needsWork": False,
+        "misses": 0,
         "createdAt": now,
     }
 
@@ -352,7 +326,7 @@ def update_note(
     card_items = _note_cards(owner_id, workspace_id, deck_id, note_id)
     wanted = set(templates(content))
     if (current["style"] == "cloze") != (content["style"] == "cloze"):
-        # Cloze cards and front/back cards ask different things: start these cards over.
+        # Cloze cards and front/back cards ask different things: replace these cards.
         have: set[int] = set()
         removed = card_items
     else:
@@ -375,7 +349,7 @@ def update_note(
 
 
 def delete_note(owner_id: str, workspace_id: str, deck_id: str, note_id: str) -> None:
-    """Delete the note, its cards and their review history."""
+    """Delete the note, its cards and any old review history."""
     decks.get_deck(owner_id, workspace_id, deck_id)
     valid_note_id(note_id)
     item = _note_item(owner_id, workspace_id, deck_id, note_id)

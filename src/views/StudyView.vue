@@ -1,22 +1,24 @@
 <script setup lang="ts">
-// Study a deck, answering each card one of three ways (the choice is remembered):
-//   Type   - type the answer; Mochi checks it and rates it
+// Study a deck: every card, those that need work first, then the rest shuffled. Answer each
+// card one of three ways (the choice is remembered):
+//   Type   - type the answer; Mochi checks it (and asks Claude when it isn't sure)
 //   Choose - pick from four answers (decks with enough different answers)
-//   Flip   - reveal the answer and rate yourself, as in Anki
-// The server picks the next card and runs FSRS; each rating returns the next state.
-// Practice (the /practice route) runs through every card in the deck in the browser, cards
-// that need work first: ratings don't change the schedule, and Again brings a card back a few
-// cards later. Each answer still updates "needs work" on the server. ?weak=1 practices only
-// the cards that need work.
+//   Flip   - reveal the answer and say whether you knew it
+// "Again" brings a card back a few cards later and marks it as needing work; "Got it" clears
+// that. There is no schedule: the round runs in the browser, and each answer is saved so the
+// deck knows which cards need work. Before the round: start, or reset the deck's record and
+// start fresh. ?weak=1 studies only the cards that need work; ?first=<cardId> starts with
+// that card (Study now, after adding it). Either skips the start screen.
 // Full screen and phone-first: the card fills the middle and turns over to show the
 // answer; everything to tap is in the bottom bar, within reach of a thumb.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
+  GraduationCap,
   LoaderCircle,
   PartyPopper,
+  Play,
   RotateCcw,
-  Shuffle,
   Sparkles,
   Target,
   Undo2,
@@ -25,25 +27,22 @@ import {
 import FlashCard from '@/components/FlashCard.vue'
 import {
   ApiError,
+  answerCard,
   errorMessage,
   getDeck,
-  getStudy,
   gradeAnswer,
-  practiceAnswer,
   listNotes,
-  reviewCard,
-  undoReview,
+  resetDeck,
   type Deck,
-  type Rating,
+  type Note,
   type StudyCard,
-  type StudyState,
 } from '@/lib/api'
 import { authed } from '@/lib/auth'
-import { checkAnswer, diffAnswer, normalize, typedRating, type DiffPart } from '@/lib/answer'
-import { cardFaces, choiceRating, intervalLabel, type TextPart } from '@/lib/cards'
-import { afterPracticeRating, practiceDeck } from '@/lib/practice'
+import { checkAnswer, diffAnswer, normalize, type DiffPart } from '@/lib/answer'
+import { cardFaces, type TextPart } from '@/lib/cards'
+import { needsWorkCount, requeue, startWith, studyDeck } from '@/lib/study'
 
-const props = defineProps<{ id: string; deckId: string; practice?: boolean; weak?: boolean }>()
+const props = defineProps<{ id: string; deckId: string; weak?: boolean }>()
 const route = useRoute()
 const router = useRouter()
 
@@ -52,7 +51,7 @@ const MODE_KEY = 'mochi.studyMode'
 const MODES: { value: Mode; label: string; hint: string }[] = [
   { value: 'type', label: 'Type', hint: 'Type the answer' },
   { value: 'choose', label: 'Choose', hint: 'Pick from four answers' },
-  { value: 'flip', label: 'Flip', hint: 'Show the answer and rate yourself' },
+  { value: 'flip', label: 'Flip', hint: 'Show the answer and say whether you knew it' },
 ]
 
 function storedMode(): Mode {
@@ -60,22 +59,22 @@ function storedMode(): Mode {
   return v === 'choose' || v === 'flip' ? v : 'type'
 }
 
-const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+/** start: before the round (start or reset); studying; done: the round is over. */
+const phase = ref<'start' | 'studying' | 'done'>('start')
 const deck = ref<Deck | null>(null)
-const state = ref<StudyState | null>(null)
+const notes = ref<Note[]>([])
 const loading = ref(true)
 const notFound = ref(false)
 const error = ref('')
 const mode = ref<Mode>(storedMode())
 const revealed = ref(false)
 const peeking = ref(false) // answer shown, but the card is turned back to the question
-const rating = ref<Rating | null>(null) // the rating being saved
-const reviewedCount = ref(0)
-const choosingRating = ref(false) // Type/Choose: the user overrides Mochi's rating
-const undoStack = ref<string[]>([]) // cards rated this session, most recent last
-const undoing = ref(false)
-const MAX_UNDO = 50
-let shownAt = Date.now()
+const doneCount = ref(0) // cards answered Got it this round
+const choosingAnswer = ref(false) // Type/Choose: the user overrides Mochi's verdict
+
+// Reset (start screen)
+const confirmingReset = ref(false)
+const resetting = ref(false)
 
 // Type
 const typed = ref('')
@@ -89,50 +88,53 @@ const grading = ref(false) // asking Claude about a typed answer
 const answerField = ref<HTMLInputElement>()
 // Choose
 const picked = ref<number | null>(null)
-// Type and Choose: Mochi's rating for the answer given
-const autoRating = ref<Rating | null>(null)
+// Type and Choose: Mochi's verdict on the answer given (true: Again)
+const autoAgain = ref<boolean | null>(null)
 const continueButton = ref<HTMLButtonElement>()
 
-// Practice: the cards left in this run, and the queue before each rating (for undo).
-const practiceQueue = ref<StudyCard[]>([])
-const practiceTotal = ref(0)
-const practiceHistory: {
+// The round: the cards left, and what each answer changed (for undo).
+const queue = ref<StudyCard[]>([])
+const roundTotal = ref(0)
+const history: {
   queue: StudyCard[]
-  reviewed: number
+  done: number
   cardId: string
   again: boolean
   needsWorkBefore: boolean
 }[] = []
-/** Each card's "needs work" as this run leaves it. */
+const MAX_UNDO = 50
+/** Each card's "needs work" as this round leaves it. */
 const needsWork = ref(new Map<string, boolean>())
 const weakLeft = computed(() => [...needsWork.value.values()].filter(Boolean).length)
-/** Practice answers go to the server one at a time, in order, without holding up the card. */
-let practiceSaves: Promise<unknown> = Promise.resolve()
-function savePractice(cardId: string, body: Parameters<typeof practiceAnswer>[4]) {
-  practiceSaves = practiceSaves
-    .then(() => authed((t) => practiceAnswer(t, props.id, props.deckId, cardId, body)))
+const cardTotal = computed(() => notes.value.reduce((sum, n) => sum + n.cards.length, 0))
+/** Cards that need work going in (the start screen). */
+const weakAtStart = computed(() => needsWorkCount(notes.value))
+/** Anything for Reset to forget: a card that needs work or was ever missed. */
+const hasRecord = computed(() =>
+  notes.value.some((n) => n.cards.some((c) => c.needsWork || c.misses > 0)),
+)
+
+/** Answers go to the server one at a time, in order, without holding up the card. */
+let saves: Promise<unknown> = Promise.resolve()
+function saveAnswer(cardId: string, body: Parameters<typeof answerCard>[4]) {
+  saves = saves
+    .then(() => authed((t) => answerCard(t, props.id, props.deckId, cardId, body)))
     .catch(() => {
-      error.value = "Couldn't save which cards need work. Your practice still counts here."
+      error.value = "Couldn't save which cards need work. Your answers still count here."
     })
 }
 
-function practiceState(): StudyState {
-  return {
-    counts: { new: 0, learning: 0, review: practiceQueue.value.length },
-    card: practiceQueue.value[0] ?? null,
-    nextDueAt: null,
-    now: new Date().toISOString(),
-  }
-}
-
-const practiceLink = computed(() => ({
-  name: 'practice',
+const deckLink = computed(() => ({ name: 'deck', params: { id: props.id, deckId: props.deckId } }))
+const weakLink = computed(() => ({
+  name: 'study',
+  params: { id: props.id, deckId: props.deckId },
+  query: { weak: '1' },
+}))
+const addCardLink = computed(() => ({
+  name: 'note-new',
   params: { id: props.id, deckId: props.deckId },
 }))
-const weakPracticeLink = computed(() => ({ ...practiceLink.value, query: { weak: '1' } }))
-
-const deckLink = computed(() => ({ name: 'deck', params: { id: props.id, deckId: props.deckId } }))
-const card = computed(() => state.value?.card ?? null)
+const card = computed(() => (phase.value === 'studying' ? (queue.value[0] ?? null) : null))
 const faces = computed(() =>
   card.value ? cardFaces(card.value.fields, card.value.template, card.value.style) : null,
 )
@@ -144,7 +146,7 @@ const cardMode = computed<Mode>(() => {
   if (mode.value === 'choose' && !choices.value) return 'type'
   return mode.value
 })
-const answered = computed(() => autoRating.value !== null)
+const answered = computed(() => autoAgain.value !== null)
 
 /** The card shows its back once the answer is revealed, unless turned back to peek. */
 const flipped = computed(() => revealed.value && !peeking.value)
@@ -157,10 +159,10 @@ function reveal() {
 /** Tapping the card: in Flip mode it reveals the answer; once revealed, it turns over and back. */
 function tapCard() {
   if (revealed.value) peeking.value = !peeking.value
-  else if (cardMode.value === 'flip' || choosingRating.value) reveal()
+  else if (cardMode.value === 'flip' || choosingAnswer.value) reveal()
 }
 const cardTappable = computed(
-  () => revealed.value || cardMode.value === 'flip' || choosingRating.value,
+  () => revealed.value || cardMode.value === 'flip' || choosingAnswer.value,
 )
 
 /** Smaller text for longer cards, so they fit a phone screen without scrolling. */
@@ -178,13 +180,10 @@ const MARK: Record<NonNullable<TextPart['mark']>, string> = {
     'rounded-lg bg-sky-100 px-1.5 font-semibold text-sky-800 dark:bg-sky-400/15 dark:text-sky-200',
 }
 
-/** Progress through what's left today (learning cards can come back, so it's approximate). */
+/** Progress through the round (missed cards come back, so the total can grow). */
 const progress = computed(() => {
-  const c = state.value?.counts
-  if (!c) return 0
-  const left = c.new + c.learning + c.review
-  const total = reviewedCount.value + left
-  return total ? reviewedCount.value / total : 1
+  const total = doneCount.value + queue.value.length
+  return total ? doneCount.value / total : 1
 })
 
 async function focusForCard() {
@@ -192,16 +191,16 @@ async function focusForCard() {
   if (cardMode.value === 'type' && !answered.value) answerField.value?.focus()
 }
 
-function show(next: StudyState) {
-  state.value = next
+/** Show the card at the front of the queue, or end the round. */
+function showNext() {
   revealed.value = false
   peeking.value = false
-  choosingRating.value = false
+  choosingAnswer.value = false
   typed.value = ''
   typedResult.value = null
   picked.value = null
-  autoRating.value = null
-  shownAt = Date.now()
+  autoAgain.value = null
+  if (phase.value === 'studying' && !queue.value.length) phase.value = 'done'
   void focusForCard()
 }
 
@@ -212,49 +211,77 @@ function setMode(m: Mode) {
   void focusForCard()
 }
 
+/** Load the deck and its cards; show the start screen, or go straight in. */
 async function load() {
-  const firstCard = typeof route.query.first === 'string' ? route.query.first : undefined
+  const first = typeof route.query.first === 'string' ? route.query.first : undefined
   loading.value = true
   notFound.value = false
   error.value = ''
-  undoStack.value = []
-  reviewedCount.value = 0
+  confirmingReset.value = false
   try {
-    if (props.practice) {
-      await practiceSaves // so a new run sees the last run's answers
-      const [d, n] = await Promise.all([
-        authed((t) => getDeck(t, props.id, props.deckId)),
-        authed((t) => listNotes(t, props.id, props.deckId)),
-      ])
-      deck.value = d.deck
-      needsWork.value = new Map(
-        n.notes.flatMap((note) => note.cards.map((c) => [c.id, c.needsWork])),
-      )
-      practiceQueue.value = practiceDeck(n.notes, Math.random, props.weak)
-      practiceTotal.value = practiceQueue.value.length
-      practiceHistory.length = 0
-      show(practiceState())
-      return
-    }
-    const [d, s] = await Promise.all([
+    await saves // so a new round sees the last round's answers
+    const [d, n] = await Promise.all([
       authed((t) => getDeck(t, props.id, props.deckId)),
-      authed((t) => getStudy(t, props.id, props.deckId, tz, fetch, firstCard)),
+      authed((t) => listNotes(t, props.id, props.deckId)),
     ])
-    // Only the first load: drop ?first= so a reload goes back to the usual order.
-    if (firstCard) void router.replace({ query: {} })
     deck.value = d.deck
-    show(s)
+    notes.value = n.notes
+    if (props.weak || first) {
+      startRound(first)
+      // Only the first load: drop ?first= so a reload starts the usual way.
+      if (first) void router.replace({ query: props.weak ? { weak: '1' } : {} })
+    } else {
+      phase.value = 'start'
+    }
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) notFound.value = true
     else error.value = errorMessage(err)
   } finally {
     loading.value = false
-    void focusForCard()
   }
 }
 
-async function afterAnswer(r: Rating) {
-  autoRating.value = r
+function startRound(first?: string) {
+  needsWork.value = new Map(
+    notes.value.flatMap((note) => note.cards.map((c) => [c.id, c.needsWork])),
+  )
+  queue.value = startWith(studyDeck(notes.value, Math.random, props.weak), first)
+  roundTotal.value = queue.value.length
+  history.length = 0
+  canUndo.value = false
+  doneCount.value = 0
+  phase.value = 'studying'
+  showNext()
+}
+
+/** Another round, with the answers from this one. */
+async function studyAgain() {
+  await load()
+  if (!props.weak && phase.value === 'start') startRound()
+}
+
+/** Forget which cards need work in this deck, then start fresh. */
+async function resetAndStart() {
+  resetting.value = true
+  error.value = ''
+  try {
+    await saves
+    await authed((t) => resetDeck(t, props.id, props.deckId))
+    notes.value = notes.value.map((n) => ({
+      ...n,
+      cards: n.cards.map((c) => ({ ...c, needsWork: false, misses: 0 })),
+    }))
+    confirmingReset.value = false
+    startRound()
+  } catch (err) {
+    error.value = errorMessage(err)
+  } finally {
+    resetting.value = false
+  }
+}
+
+async function afterAnswer(again: boolean) {
+  autoAgain.value = again
   reveal()
   // Close the phone keyboard so the answer has the screen.
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
@@ -267,11 +294,10 @@ async function afterAnswer(r: Rating) {
 /**
  * Check a typed answer. The quick local check accepts exact and near-exact answers; anything
  * else goes to Claude, which accepts answers that mean the same ("B" for "the letter B").
- * If Claude can't be reached, the local verdict stands.
+ * If Claude can't be reached, the local verdict stands. Close (a typo or two) counts as known.
  */
 async function submitTyped() {
   if (!faces.value || answered.value || grading.value) return
-  const elapsed = Date.now() - shownAt
   const local = checkAnswer(typed.value, faces.value.answerText)
   const t = normalize(typed.value)
   let verdict = local.verdict
@@ -297,7 +323,7 @@ async function submitTyped() {
     diff: t && verdict !== 'correct' ? diffAnswer(t, local.target) : [],
     feedback,
   }
-  void afterAnswer(typedRating(verdict, elapsed))
+  void afterAnswer(verdict === 'wrong')
 }
 
 /** "I don't know": show the answer, with no check by Claude. */
@@ -326,9 +352,7 @@ const pickedCorrect = computed(
 function pick(index: number) {
   if (!choices.value || answered.value || !faces.value) return
   picked.value = index
-  void afterAnswer(
-    choiceRating(choices.value[index] === faces.value.answerText, Date.now() - shownAt),
-  )
+  void afterAnswer(choices.value[index] !== faces.value.answerText)
 }
 
 function choiceClass(index: number): string {
@@ -343,15 +367,12 @@ function choiceClass(index: number): string {
   return `${base} opacity-50`
 }
 
-// ------------------------------------------------------------------ result and rating
-
-const RATING_NAMES: Record<Rating, string> = { 1: 'Again', 2: 'Hard', 3: 'Good', 4: 'Easy' }
+// ------------------------------------------------------------------ result and answer
 
 const verdict = computed<{ tone: 'good' | 'close' | 'bad'; text: string } | null>(() => {
   if (cardMode.value === 'type' && typedResult.value) {
     const v = typedResult.value.verdict
-    if (v === 'correct')
-      return { tone: 'good', text: autoRating.value === 4 ? 'Correct, and quick!' : 'Correct!' }
+    if (v === 'correct') return { tone: 'good', text: 'Correct!' }
     if (v === 'close')
       return {
         tone: 'close',
@@ -361,7 +382,7 @@ const verdict = computed<{ tone: 'good' | 'close' | 'bad'; text: string } | null
   }
   if (cardMode.value === 'choose' && picked.value !== null) {
     return pickedCorrect.value
-      ? { tone: 'good', text: autoRating.value === 4 ? 'Correct, and quick!' : 'Correct!' }
+      ? { tone: 'good', text: 'Correct!' }
       : { tone: 'bad', text: 'Not quite.' }
   }
   return null
@@ -373,157 +394,88 @@ const TONE_CLASS: Record<string, string> = {
   bad: 'bg-rose-100 text-rose-800 dark:bg-rose-400/15 dark:text-rose-200',
 }
 
-async function rate(r: Rating) {
+/** Again: the card comes back a few cards later and needs work. Got it: done this round. */
+function answer(again: boolean) {
   const c = card.value
-  if (!c || !revealed.value || rating.value) return
-  if (props.practice) {
-    const again = r === 1
-    const needsWorkBefore = needsWork.value.get(c.id) ?? false
-    practiceHistory.push({
-      queue: practiceQueue.value,
-      reviewed: reviewedCount.value,
-      cardId: c.id,
-      again,
-      needsWorkBefore,
-    })
-    needsWork.value = new Map(needsWork.value).set(c.id, again)
-    savePractice(c.id, { again })
-    practiceQueue.value = afterPracticeRating(practiceQueue.value, again)
-    if (r !== 1) reviewedCount.value += 1
-    undoStack.value = [...undoStack.value, c.id].slice(-MAX_UNDO)
-    show(practiceState())
-    return
-  }
-  rating.value = r
-  error.value = ''
-  try {
-    const next = await authed((t) =>
-      reviewCard(t, props.id, props.deckId, c.id, {
-        rating: r,
-        tz,
-        durationMs: Math.min(Date.now() - shownAt, 3_600_000),
-      }),
-    )
-    reviewedCount.value += 1
-    undoStack.value = [...undoStack.value, c.id].slice(-MAX_UNDO)
-    show(next)
-  } catch (err) {
-    if (err instanceof ApiError && err.code === 'card_changed') {
-      // Reviewed in another tab: move on to whatever is next now.
-      show(await authed((t) => getStudy(t, props.id, props.deckId, tz)))
-    } else {
-      error.value = errorMessage(err)
-    }
-  } finally {
-    rating.value = null
-  }
+  if (!c || !revealed.value) return
+  const needsWorkBefore = needsWork.value.get(c.id) ?? false
+  history.push({ queue: queue.value, done: doneCount.value, cardId: c.id, again, needsWorkBefore })
+  if (history.length > MAX_UNDO) history.shift()
+  needsWork.value = new Map(needsWork.value).set(c.id, again)
+  saveAnswer(c.id, { again })
+  queue.value = requeue(queue.value, again)
+  if (!again) doneCount.value += 1
+  canUndo.value = true
+  showNext()
 }
 
-async function undo() {
-  const cardId = undoStack.value[undoStack.value.length - 1]
-  if (!cardId || undoing.value || rating.value) return
-  if (props.practice) {
-    const before = practiceHistory.pop()
-    if (!before) return
-    needsWork.value = new Map(needsWork.value).set(before.cardId, before.needsWorkBefore)
-    savePractice(before.cardId, {
-      again: before.again,
-      undo: true,
-      needsWorkBefore: before.needsWorkBefore,
-    })
-    practiceQueue.value = before.queue
-    reviewedCount.value = before.reviewed
-    undoStack.value = undoStack.value.slice(0, -1)
-    show(practiceState())
-    return
-  }
-  undoing.value = true
-  error.value = ''
-  try {
-    const next = await authed((t) => undoReview(t, props.id, props.deckId, cardId, tz))
-    undoStack.value = undoStack.value.slice(0, -1)
-    reviewedCount.value = Math.max(reviewedCount.value - 1, 0)
-    show(next)
-  } catch (err) {
-    error.value = errorMessage(err)
-    // A rating that can't be undone blocks the ones before it too.
-    if (err instanceof ApiError && err.code === 'undo_unavailable') undoStack.value = []
-  } finally {
-    undoing.value = false
-  }
+const canUndo = ref(false)
+function undo() {
+  const before = history.pop()
+  if (!before) return
+  needsWork.value = new Map(needsWork.value).set(before.cardId, before.needsWorkBefore)
+  saveAnswer(before.cardId, {
+    again: before.again,
+    undo: true,
+    needsWorkBefore: before.needsWorkBefore,
+  })
+  queue.value = before.queue
+  doneCount.value = before.done
+  canUndo.value = history.length > 0
+  phase.value = 'studying'
+  showNext()
 }
 
-const BUTTONS: { rating: Rating; label: string; key: string; cls: string }[] = [
+const ANSWER_BUTTONS = [
   {
-    rating: 1,
+    again: true,
     label: 'Again',
+    hint: 'comes back soon',
     key: '1',
     cls: 'border-rose-200 bg-rose-50 text-rose-800 active:bg-rose-100 hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200 dark:hover:bg-rose-950/70',
   },
   {
-    rating: 2,
-    label: 'Hard',
+    again: false,
+    label: 'Got it',
+    hint: 'done this round',
     key: '2',
-    cls: 'border-stone-200 bg-white text-stone-800 hover:bg-stone-50 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100 dark:hover:bg-stone-800',
-  },
-  {
-    rating: 3,
-    label: 'Good',
-    key: '3',
     cls: 'border-butter-300 bg-butter-300 text-butter-950 hover:bg-butter-200 dark:border-butter-300 dark:bg-butter-300 dark:hover:bg-butter-200',
-  },
-  {
-    rating: 4,
-    label: 'Easy',
-    key: '4',
-    cls: 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200 dark:hover:bg-emerald-950/70',
   },
 ]
 
-/** Practice has two ratings: Again (comes back in this run) and Got it. */
-const ratingButtons = computed(() =>
-  props.practice ? [BUTTONS[0]!, { ...BUTTONS[2]!, label: 'Got it' }] : BUTTONS,
-)
-
-/** Under a rating: when the card comes back. */
-function whenLabel(r: Rating): string {
-  if (props.practice) return r === 1 ? 'comes back soon' : 'done this round'
-  return intervalLabel(state.value!.now, card.value!.intervals[String(r)]!)
-}
-
-/** The four rating buttons show in Flip mode, and in Type/Choose after "Rate it yourself". */
-const showRatingButtons = computed(
-  () => revealed.value && (cardMode.value === 'flip' || choosingRating.value),
+/** Again / Got it show in Flip mode, and in Type/Choose after "Mark it yourself". */
+const showAnswerButtons = computed(
+  () => revealed.value && (cardMode.value === 'flip' || choosingAnswer.value),
 )
 
 // Keys: Choose 1-4 picks; after answering, Space or Enter continues.
-// Flip (and "Rate it yourself"): Space or Enter reveals, then rates Good; 1-4 rate.
+// Flip (and "Mark it yourself"): Space or Enter reveals, then counts Got it; 1 Again, 2 Got it.
 function onKey(e: KeyboardEvent) {
   const target = e.target instanceof Element ? e.target : null
   if (target?.closest('input, textarea, select')) return
-  // Z or Ctrl/Cmd+Z: undo the last rating.
-  if (e.key.toLowerCase() === 'z' && !e.altKey && !e.shiftKey && undoStack.value.length) {
+  // Z or Ctrl/Cmd+Z: undo the last answer.
+  if (e.key.toLowerCase() === 'z' && !e.altKey && !e.shiftKey && canUndo.value) {
     e.preventDefault()
-    void undo()
+    undo()
     return
   }
   if (e.metaKey || e.ctrlKey || e.altKey || !card.value) return
   const space = e.key === ' ' || e.key === 'Enter'
   if (space && target?.closest('button, a')) return // the focused control handles it
 
-  if (showRatingButtons.value) {
-    if (space) {
+  if (showAnswerButtons.value) {
+    if (space || e.key === '2') {
       e.preventDefault()
-      void rate(3)
-    } else if (['1', '2', '3', '4'].includes(e.key)) {
+      answer(false)
+    } else if (e.key === '1') {
       e.preventDefault()
-      void rate(Number(e.key) as Rating)
+      answer(true)
     }
     return
   }
   if (answered.value && space) {
     e.preventDefault()
-    void rate(autoRating.value!)
+    answer(autoAgain.value!)
     return
   }
   if (cardMode.value === 'flip' && !revealed.value && space) {
@@ -541,17 +493,9 @@ function onKey(e: KeyboardEvent) {
   }
 }
 
-function formatWhen(iso: string): string {
-  const d = new Date(iso)
-  const sameDay = d.toDateString() === new Date().toDateString()
-  return sameDay
-    ? d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
-    : d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })
-}
-
 onMounted(() => window.addEventListener('keydown', onKey))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
-watch(() => [props.id, props.deckId, props.practice, props.weak], load, { immediate: true })
+watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
 </script>
 
 <template>
@@ -572,47 +516,32 @@ watch(() => [props.id, props.deckId, props.practice, props.weak], load, { immedi
           {{ deck?.name }}
         </p>
         <p
-          v-if="practice && state"
-          class="flex items-center justify-center gap-1.5 text-xs font-medium text-violet-600 tabular-nums dark:text-violet-300"
+          v-if="phase === 'studying' && card"
+          class="text-xs font-medium text-stone-500 tabular-nums dark:text-stone-400"
         >
-          <Shuffle class="size-3.5" aria-hidden="true" />
-          {{ weak ? 'Weak cards' : 'Practice' }} · {{ state.counts.review }} left · schedule
-          unchanged
-        </p>
-        <p
-          v-else-if="state && card"
-          class="flex justify-center gap-2.5 text-xs font-medium tabular-nums"
-          aria-label="Cards left"
-        >
-          <span class="text-sky-600 dark:text-sky-400" title="New">{{ state.counts.new }} new</span>
-          <span class="text-rose-600 dark:text-rose-400" title="Learning">
-            {{ state.counts.learning }} learning
-          </span>
-          <span class="text-emerald-600 dark:text-emerald-400" title="To review">
-            {{ state.counts.review }} review
-          </span>
+          {{ weak ? 'Weak cards' : 'Studying' }} · {{ queue.length }} left
         </p>
       </div>
       <button
         type="button"
-        :disabled="!undoStack.length || undoing || rating !== null"
+        :disabled="!canUndo"
         class="-mr-2 flex size-10 items-center justify-center rounded-full text-stone-500 transition hover:bg-butter-100 hover:text-stone-900 disabled:invisible dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-100"
-        title="Undo the last rating (Z)"
-        aria-label="Undo the last rating"
+        title="Undo the last answer (Z)"
+        aria-label="Undo the last answer"
         aria-keyshortcuts="Z"
         @click="undo"
       >
-        <LoaderCircle v-if="undoing" class="size-5 animate-spin" aria-hidden="true" />
-        <Undo2 v-else class="size-5" aria-hidden="true" />
+        <Undo2 class="size-5" aria-hidden="true" />
       </button>
     </header>
     <div
+      v-if="phase !== 'start'"
       class="h-1 shrink-0 overflow-hidden rounded-full bg-butter-100 dark:bg-stone-800"
       role="progressbar"
       :aria-valuenow="Math.round(progress * 100)"
       aria-valuemin="0"
       aria-valuemax="100"
-      aria-label="Progress today"
+      aria-label="Progress through this round"
     >
       <div
         class="h-full rounded-full bg-butter-400 transition-[width] duration-500 dark:bg-butter-300"
@@ -626,6 +555,101 @@ watch(() => [props.id, props.deckId, props.practice, props.weak], load, { immedi
 
     <div v-else-if="notFound" class="flex flex-1 flex-col items-center justify-center text-center">
       <h1 class="text-xl font-semibold">Deck not found</h1>
+    </div>
+
+    <!-- Before the round: start, or reset this deck's record first -->
+    <div
+      v-else-if="phase === 'start' && deck"
+      class="flex flex-1 flex-col items-center justify-center px-2 text-center"
+    >
+      <span
+        class="flex size-16 items-center justify-center rounded-3xl bg-butter-100 text-butter-700 dark:bg-butter-400/10 dark:text-butter-300"
+      >
+        <GraduationCap class="size-8" aria-hidden="true" />
+      </span>
+      <h1 class="mt-5 text-2xl font-semibold">
+        {{ cardTotal ? `Study ${deck.name}` : 'No cards to study yet' }}
+      </h1>
+      <p class="mt-2 max-w-sm text-stone-600 dark:text-stone-400">
+        <template v-if="cardTotal">
+          {{ cardTotal }} {{ cardTotal === 1 ? 'card' : 'cards'
+          }}<template v-if="weakAtStart">
+            · {{ weakAtStart }} {{ weakAtStart === 1 ? 'needs' : 'need' }} work, so
+            {{ weakAtStart === 1 ? 'it comes' : 'they come' }} first</template
+          >.
+        </template>
+        <template v-else>Add some cards to this deck first.</template>
+      </p>
+      <p v-if="error" class="mt-3 text-sm text-rose-600 dark:text-rose-400" role="alert">
+        {{ error }}
+      </p>
+
+      <div v-if="!cardTotal" class="mt-8 flex w-full max-w-xs flex-col gap-2">
+        <RouterLink
+          :to="addCardLink"
+          class="rounded-2xl bg-butter-400 px-4 py-3.5 text-lg font-semibold text-butter-950 shadow-sm hover:bg-butter-300 dark:bg-butter-300 dark:hover:bg-butter-200"
+        >
+          Add a card
+        </RouterLink>
+      </div>
+
+      <!-- Reset: confirm first, since it can't be undone -->
+      <div
+        v-else-if="confirmingReset"
+        class="mt-8 w-full max-w-xs rounded-3xl border border-rose-200 bg-rose-50 p-5 text-left dark:border-rose-400/30 dark:bg-rose-400/10"
+        role="alertdialog"
+        aria-labelledby="reset-title"
+        aria-describedby="reset-text"
+      >
+        <h2 id="reset-title" class="font-semibold text-rose-900 dark:text-rose-100">
+          Start this deck fresh?
+        </h2>
+        <p id="reset-text" class="mt-1 text-sm text-rose-800 dark:text-rose-200">
+          Mochi forgets which cards need work and how often you missed each one, for this deck only.
+          Your cards stay. This can't be undone.
+        </p>
+        <div class="mt-4 flex flex-col gap-2">
+          <button
+            type="button"
+            :disabled="resetting"
+            class="inline-flex items-center justify-center gap-2 rounded-2xl bg-rose-600 px-4 py-3 font-semibold text-white shadow-sm hover:bg-rose-500 disabled:opacity-70 dark:bg-rose-500 dark:hover:bg-rose-400"
+            @click="resetAndStart"
+          >
+            <LoaderCircle v-if="resetting" class="size-5 animate-spin" aria-hidden="true" />
+            <RotateCcw v-else class="size-5" aria-hidden="true" />
+            {{ resetting ? 'Resetting' : 'Reset and start' }}
+          </button>
+          <button
+            type="button"
+            :disabled="resetting"
+            class="rounded-2xl px-4 py-2.5 font-semibold text-rose-800 hover:bg-rose-100 dark:text-rose-200 dark:hover:bg-rose-400/10"
+            @click="confirmingReset = false"
+          >
+            Cancel
+          </button>
+        </div>
+      </div>
+
+      <div v-else class="mt-8 flex w-full max-w-xs flex-col gap-2">
+        <button
+          type="button"
+          class="inline-flex items-center justify-center gap-2 rounded-2xl bg-butter-400 px-4 py-3.5 text-lg font-semibold text-butter-950 shadow-sm hover:bg-butter-300 dark:bg-butter-300 dark:hover:bg-butter-200"
+          @click="startRound()"
+        >
+          <Play class="size-5" aria-hidden="true" /> Start studying
+        </button>
+        <button
+          v-if="hasRecord"
+          type="button"
+          class="inline-flex items-center justify-center gap-2 rounded-2xl border border-stone-200 px-4 py-3 font-semibold text-stone-700 hover:bg-butter-100 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-stone-800"
+          @click="confirmingReset = true"
+        >
+          <RotateCcw class="size-5" aria-hidden="true" /> Reset and start fresh
+        </button>
+        <p v-if="hasRecord" class="mt-1 text-xs text-stone-500 dark:text-stone-400">
+          Reset forgets which cards need work, so every card starts even.
+        </p>
+      </div>
     </div>
 
     <template v-else-if="card && faces">
@@ -690,11 +714,10 @@ watch(() => [props.id, props.deckId, props.practice, props.weak], load, { immedi
                   class="flex items-center justify-between px-5 pt-4 text-xs font-semibold tracking-wide text-butter-700 uppercase dark:text-butter-300"
                 >
                   <span>Question</span>
-                  <span v-if="card.status !== 'new'" class="font-medium text-stone-400 normal-case">
-                    {{ card.status === 'review' ? 'Review' : 'Learning' }}
-                  </span>
-                  <span v-else class="font-medium text-sky-600 normal-case dark:text-sky-400"
-                    >New</span
+                  <span
+                    v-if="needsWork.get(card.id)"
+                    class="font-medium text-rose-600 normal-case dark:text-rose-400"
+                    >Needs work</span
                   >
                 </div>
                 <div class="flex min-h-0 flex-1 overflow-y-auto px-6 py-4">
@@ -735,7 +758,7 @@ watch(() => [props.id, props.deckId, props.practice, props.weak], load, { immedi
                     Answer
                   </span>
                   <span
-                    v-if="verdict && !choosingRating"
+                    v-if="verdict && !choosingAnswer"
                     class="rounded-full px-2.5 py-0.5 text-xs font-semibold"
                     :class="TONE_CLASS[verdict.tone]"
                     role="status"
@@ -860,7 +883,7 @@ watch(() => [props.id, props.deckId, props.practice, props.weak], load, { immedi
 
         <!-- Type the answer -->
         <form
-          v-if="cardMode === 'type' && !choosingRating && !answered"
+          v-if="cardMode === 'type' && !choosingAnswer && !answered"
           novalidate
           @submit.prevent="submitTyped"
         >
@@ -910,7 +933,7 @@ watch(() => [props.id, props.deckId, props.practice, props.weak], load, { immedi
 
         <!-- Choose from four -->
         <ol
-          v-if="cardMode === 'choose' && !choosingRating && !answered"
+          v-if="cardMode === 'choose' && !choosingAnswer && !answered"
           class="grid grid-cols-2 gap-2"
           aria-label="Choose the answer"
         >
@@ -933,44 +956,37 @@ watch(() => [props.id, props.deckId, props.practice, props.weak], load, { immedi
           </li>
         </ol>
 
-        <!-- After a typed or chosen answer: continue with Mochi's rating -->
-        <div v-if="answered && !choosingRating">
+        <!-- After a typed or chosen answer: continue, with Mochi's verdict -->
+        <div v-if="answered && !choosingAnswer">
           <button
             ref="continueButton"
             type="button"
-            :disabled="rating !== null"
-            class="flex w-full flex-col items-center justify-center rounded-2xl bg-butter-400 px-4 py-3 font-semibold text-butter-950 shadow-sm transition hover:bg-butter-300 focus-visible:ring-4 focus-visible:ring-butter-200 focus-visible:outline-none active:scale-[.99] disabled:opacity-60 dark:bg-butter-300 dark:hover:bg-butter-200 dark:focus-visible:ring-butter-400/30"
-            @click="rate(autoRating!)"
+            class="flex w-full flex-col items-center justify-center rounded-2xl bg-butter-400 px-4 py-3 font-semibold text-butter-950 shadow-sm transition hover:bg-butter-300 focus-visible:ring-4 focus-visible:ring-butter-200 focus-visible:outline-none active:scale-[.99] dark:bg-butter-300 dark:hover:bg-butter-200 dark:focus-visible:ring-butter-400/30"
+            @click="answer(autoAgain!)"
           >
-            <LoaderCircle v-if="rating !== null" class="size-6 animate-spin" aria-label="Saving" />
-            <template v-else>
-              <span class="text-lg">
-                Next card
-                <span class="hidden text-sm font-normal opacity-60 sm:inline">Enter</span>
-              </span>
-              <span class="text-xs font-medium opacity-70">
-                <template v-if="practice">
-                  {{ autoRating === 1 ? 'Again' : 'Got it' }} · {{ whenLabel(autoRating!) }}
-                </template>
-                <template v-else>
-                  {{ RATING_NAMES[autoRating!] }} · see it again in {{ whenLabel(autoRating!) }}
-                </template>
-              </span>
-            </template>
+            <span class="text-lg">
+              Next card
+              <span class="hidden text-sm font-normal opacity-60 sm:inline">Enter</span>
+            </span>
+            <span class="text-xs font-medium opacity-70">
+              {{ autoAgain ? 'Again · comes back soon' : 'Got it' }}
+            </span>
           </button>
           <p class="mt-1 text-center">
             <button
               type="button"
               class="px-3 py-2 text-sm text-stone-500 underline-offset-4 hover:text-stone-800 hover:underline dark:text-stone-400 dark:hover:text-stone-100"
-              @click="choosingRating = true"
+              @click="choosingAnswer = true"
             >
-              {{ verdict?.tone === 'good' ? 'Guessed it? Rate it yourself' : 'Rate it yourself' }}
+              {{
+                autoAgain ? 'Knew it after all? Mark it yourself' : 'Guessed it? Mark it yourself'
+              }}
             </button>
           </p>
         </div>
 
         <!-- Flip: show the answer, then rate yourself -->
-        <template v-if="cardMode === 'flip' || choosingRating">
+        <template v-if="cardMode === 'flip' || choosingAnswer">
           <button
             v-if="!revealed"
             type="button"
@@ -982,30 +998,20 @@ watch(() => [props.id, props.deckId, props.practice, props.weak], load, { immedi
           </button>
           <div v-else>
             <p class="mb-2 text-center text-xs text-stone-500 dark:text-stone-400">
-              How well did you know it?
+              Did you know it?
             </p>
-            <div class="grid gap-2" :class="practice ? 'grid-cols-2' : 'grid-cols-4'">
+            <div class="grid grid-cols-2 gap-2">
               <button
-                v-for="b in ratingButtons"
-                :key="b.rating"
+                v-for="b in ANSWER_BUTTONS"
+                :key="b.label"
                 type="button"
-                :disabled="rating !== null"
-                class="flex min-h-16 flex-col items-center justify-center rounded-2xl border px-1 py-2.5 font-semibold transition active:scale-[.96] disabled:opacity-60"
+                class="flex min-h-16 flex-col items-center justify-center rounded-2xl border px-1 py-2.5 text-lg font-semibold transition active:scale-[.96]"
                 :class="b.cls"
                 :aria-keyshortcuts="b.key"
-                @click="rate(b.rating)"
+                @click="answer(b.again)"
               >
-                <LoaderCircle
-                  v-if="rating === b.rating"
-                  class="size-5 animate-spin"
-                  aria-label="Saving"
-                />
-                <template v-else>
-                  {{ b.label }}
-                  <span class="mt-0.5 text-xs font-normal opacity-70">
-                    {{ whenLabel(b.rating) }}
-                  </span>
-                </template>
+                {{ b.label }}
+                <span class="mt-0.5 text-xs font-normal opacity-70">{{ b.hint }}</span>
               </button>
             </div>
           </div>
@@ -1015,7 +1021,7 @@ watch(() => [props.id, props.deckId, props.practice, props.weak], load, { immedi
 
     <!-- Done -->
     <div
-      v-else-if="state"
+      v-else-if="phase === 'done'"
       class="flex flex-1 flex-col items-center justify-center px-2 text-center"
     >
       <span
@@ -1023,78 +1029,50 @@ watch(() => [props.id, props.deckId, props.practice, props.weak], load, { immedi
       >
         <PartyPopper class="size-8" aria-hidden="true" />
       </span>
-      <template v-if="practice">
-        <h1 class="mt-5 text-2xl font-semibold">
-          {{
-            practiceTotal ? 'Practice done' : weak ? 'No cards need work' : 'No cards to practice'
-          }}
-        </h1>
-        <p class="mt-2 max-w-sm text-stone-600 dark:text-stone-400">
-          <template v-if="practiceTotal">
-            You went through {{ weak ? '' : 'all ' }}{{ practiceTotal }} {{ weak ? 'weak ' : ''
-            }}{{ practiceTotal === 1 ? 'card' : 'cards' }}.
-            <template v-if="weakLeft">
-              {{ weakLeft }} still {{ weakLeft === 1 ? 'needs' : 'need' }} work.
-            </template>
-            <template v-else-if="weak">They're all right now.</template>
-            Your study schedule didn't change.
+      <h1 class="mt-5 text-2xl font-semibold">
+        {{ roundTotal ? 'Round done' : weak ? 'No cards need work' : 'No cards to study' }}
+      </h1>
+      <p class="mt-2 max-w-sm text-stone-600 dark:text-stone-400">
+        <template v-if="roundTotal">
+          You went through {{ weak ? '' : 'all ' }}{{ roundTotal }} {{ weak ? 'weak ' : ''
+          }}{{ roundTotal === 1 ? 'card' : 'cards' }}.
+          <template v-if="weakLeft">
+            {{ weakLeft }} still {{ weakLeft === 1 ? 'needs' : 'need' }} work.
           </template>
-          <template v-else-if="weak">
-            Every card's last answer was right. Cards you answer “Again” show up here.
-          </template>
-          <template v-else>Add some cards to this deck first.</template>
-        </p>
-      </template>
-      <template v-else>
-        <h1 class="mt-5 text-2xl font-semibold">
-          {{ reviewedCount ? 'All done for now' : 'Nothing to study right now' }}
-        </h1>
-        <p class="mt-2 max-w-sm text-stone-600 dark:text-stone-400">
-          <template v-if="reviewedCount">
-            You reviewed {{ reviewedCount }} {{ reviewedCount === 1 ? 'card' : 'cards' }}.
-          </template>
-          <template v-if="state.nextDueAt">
-            The next card is due {{ formatWhen(state.nextDueAt) }}.
-          </template>
-          <template v-else-if="deck?.newPerDay === 0">
-            New cards are paused for this deck. Change “New cards per day” in its settings.
-          </template>
-          <template v-else-if="!reviewedCount">
-            You've started today's {{ deck?.newPerDay }} new cards. More unlock tomorrow, or raise
-            “New cards per day” in the deck's settings.
-          </template>
-        </p>
-      </template>
+          <template v-else-if="weak">They're all right now.</template>
+        </template>
+        <template v-else-if="weak">
+          Every card's last answer was right. Cards you answer “Again” show up here.
+        </template>
+        <template v-else>Add some cards to this deck first.</template>
+      </p>
       <p v-if="error" class="mt-3 text-sm text-rose-600 dark:text-rose-400" role="alert">
         {{ error }}
       </p>
       <div class="mt-8 flex w-full max-w-xs flex-col gap-2">
-        <!-- Run through every card again, without changing the schedule -->
-        <button
-          v-if="practice && practiceTotal && !(weak && weakLeft === 0)"
-          type="button"
-          class="inline-flex items-center justify-center gap-2 rounded-2xl bg-butter-400 px-4 py-3.5 text-lg font-semibold text-butter-950 shadow-sm hover:bg-butter-300 dark:bg-butter-300 dark:hover:bg-butter-200"
-          @click="load"
-        >
-          <RotateCcw class="size-5" aria-hidden="true" />
-          {{ weak ? 'Practice weak cards again' : 'Practice again' }}
-        </button>
-        <!-- After a full run: drill just the ones missed -->
+        <!-- Drill just the ones missed -->
         <RouterLink
-          v-if="practice && !weak && weakLeft"
-          :to="weakPracticeLink"
-          class="inline-flex items-center justify-center gap-2 rounded-2xl border border-rose-200 px-4 py-3 font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-400/30 dark:text-rose-300 dark:hover:bg-rose-400/10"
+          v-if="!weak && weakLeft"
+          :to="weakLink"
+          class="inline-flex items-center justify-center gap-2 rounded-2xl bg-butter-400 px-4 py-3.5 text-lg font-semibold text-butter-950 shadow-sm hover:bg-butter-300 dark:bg-butter-300 dark:hover:bg-butter-200"
         >
-          <Target class="size-5" aria-hidden="true" /> Practice {{ weakLeft }} weak
+          <Target class="size-5" aria-hidden="true" /> Study {{ weakLeft }} weak
           {{ weakLeft === 1 ? 'card' : 'cards' }}
         </RouterLink>
-        <RouterLink
-          v-else-if="!practice && (deck?.cardCount ?? 0) > 0"
-          :to="practiceLink"
-          class="inline-flex items-center justify-center gap-2 rounded-2xl bg-butter-400 px-4 py-3.5 text-lg font-semibold text-butter-950 shadow-sm hover:bg-butter-300 dark:bg-butter-300 dark:hover:bg-butter-200"
+        <button
+          v-if="roundTotal && !(weak && weakLeft === 0)"
+          type="button"
+          class="inline-flex items-center justify-center gap-2 rounded-2xl px-4 py-3 font-semibold"
+          :class="
+            !weak && weakLeft
+              ? 'border border-stone-200 text-stone-700 hover:bg-butter-100 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-stone-800'
+              : 'bg-butter-400 text-lg text-butter-950 shadow-sm hover:bg-butter-300 dark:bg-butter-300 dark:hover:bg-butter-200'
+          "
+          @click="studyAgain"
         >
-          <Shuffle class="size-5" aria-hidden="true" /> Practice all cards
-        </RouterLink>
+          <RotateCcw class="size-5" aria-hidden="true" />
+          {{ weak ? 'Study weak cards again' : 'Study all cards again' }}
+        </button>
         <RouterLink
           :to="deckLink"
           class="rounded-2xl px-4 py-3 font-semibold text-stone-600 hover:bg-butter-100 hover:text-stone-900 dark:text-stone-300 dark:hover:bg-stone-800 dark:hover:text-stone-100"
@@ -1102,12 +1080,6 @@ watch(() => [props.id, props.deckId, props.practice, props.weak], load, { immedi
           Back to deck
         </RouterLink>
       </div>
-      <p
-        v-if="!practice && (deck?.cardCount ?? 0) > 0"
-        class="mt-3 max-w-xs text-xs text-stone-500 dark:text-stone-400"
-      >
-        Practice runs through every card, shuffled, without changing when they're due.
-      </p>
     </div>
 
     <div

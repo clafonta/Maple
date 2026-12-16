@@ -161,8 +161,8 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
         <Info class="mt-0.5 size-4 shrink-0 text-butter-600" aria-hidden="true" />
         <span>
           Columns: GUID, note type, deck (as <em>{{ workspace?.name }}::deck</em>), tags, front and
-          back. Review history and schedules aren't included. Importing a deck's file back into that
-          deck updates its cards instead of adding copies.
+          back. Which cards need work isn't included. Importing a deck's file back into that deck
+          updates its cards instead of adding copies.
         </span>
       </p>
 

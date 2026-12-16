@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BrainCircuit, FileStack, Smartphone, LoaderCircle } from '@lucide/vue'
+import { FileStack, Smartphone, LoaderCircle, Target } from '@lucide/vue'
 import AccountCard from '@/components/AccountCard.vue'
 import PhoneSignIn from '@/components/PhoneSignIn.vue'
 import { useAuth } from '@/lib/auth'
@@ -8,9 +8,9 @@ const { state } = useAuth()
 
 const features = [
   {
-    icon: BrainCircuit,
-    title: 'Smart scheduling',
-    body: 'FSRS brings each card back right before you would forget it.',
+    icon: Target,
+    title: 'Focus on what you miss',
+    body: 'Cards you get wrong come first next time, until you get them right.',
   },
   {
     icon: FileStack,
@@ -46,8 +46,8 @@ const features = [
           </span>
         </h1>
         <p class="mt-5 max-w-prose text-lg text-pretty text-stone-600 dark:text-stone-300">
-          Mochi is a soft, simple flashcard app. Add what you're learning, and Mochi schedules
-          reviews so it sticks.
+          Mochi is a soft, simple flashcard app. Add what you're learning, study whenever you like,
+          and Mochi puts the cards you miss first.
         </p>
       </div>
 

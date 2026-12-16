@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CardStyle, Note, StudyCard } from '../api'
-import { afterPracticeRating, needsWorkCount, practiceChoices, practiceDeck } from '../practice'
+import { cardChoices, needsWorkCount, requeue, startWith, studyDeck } from '../study'
 
 let n = 0
 function note(front: string, back = '', style: CardStyle = 'basic'): Note {
@@ -21,8 +21,6 @@ function note(front: string, back = '', style: CardStyle = 'basic'): Note {
     cards: templates.map((t) => ({
       id: `${id}-${t}`,
       template: t,
-      status: 'new',
-      due: null,
       needsWork: false,
       misses: 0,
     })),
@@ -44,7 +42,7 @@ function weakNote(front: string, needsWork: boolean, misses: number): Note {
   return made
 }
 
-describe('practiceDeck', () => {
+describe('studyDeck', () => {
   it('puts cards that need work first, most-missed first, then the rest', () => {
     const notes = [
       weakNote('known1', false, 0),
@@ -53,7 +51,7 @@ describe('practiceDeck', () => {
       weakNote('weak3', true, 3),
       weakNote('known3', false, 0),
     ]
-    const fronts = practiceDeck(notes, seq()).map((c) => c.fields.front)
+    const fronts = studyDeck(notes, seq()).map((c) => c.fields.front)
     expect(fronts.slice(0, 2)).toEqual(['weak3', 'weak1'])
     expect(fronts.slice(2).sort()).toEqual(['known1', 'known2', 'known3'])
     expect(needsWorkCount(notes)).toBe(2)
@@ -61,8 +59,8 @@ describe('practiceDeck', () => {
 
   it('practices only the cards that need work when asked', () => {
     const notes = [weakNote('a', false, 0), weakNote('b', true, 1), weakNote('c', true, 2)]
-    expect(practiceDeck(notes, seq(), true).map((c) => c.fields.front)).toEqual(['c', 'b'])
-    expect(practiceDeck([weakNote('a', false, 2)], seq(), true)).toEqual([])
+    expect(studyDeck(notes, seq(), true).map((c) => c.fields.front)).toEqual(['c', 'b'])
+    expect(studyDeck([weakNote('a', false, 2)], seq(), true)).toEqual([])
   })
 
   it('has every card once, with the note fields', () => {
@@ -71,18 +69,17 @@ describe('practiceDeck', () => {
       note('b', '2', 'basic_reversed'),
       note('{{c1::x}} {{c2::y}}', '', 'cloze'),
     ]
-    const deck = practiceDeck(notes, seq())
+    const deck = studyDeck(notes, seq())
     expect(deck.map((c) => c.id).sort()).toEqual(
       notes.flatMap((x) => x.cards.map((c) => c.id)).sort(),
     )
     const rev = deck.find((c) => c.id === notes[1]!.cards[1]!.id)!
     expect(rev.fields).toEqual({ front: 'b', back: '2' })
     expect(rev.template).toBe(1)
-    expect(rev.intervals).toEqual({})
   })
 })
 
-describe('practiceChoices', () => {
+describe('cardChoices', () => {
   const basics = [
     note('hablar', 'to speak'),
     note('comer', 'to eat'),
@@ -91,23 +88,23 @@ describe('practiceChoices', () => {
   ]
 
   it('offers the answer and three others of the same kind', () => {
-    const c = practiceChoices(basics[0]!, 0, basics, seq())!
+    const c = cardChoices(basics[0]!, 0, basics, seq())!
     expect(c).toHaveLength(4)
     expect(new Set(c)).toEqual(new Set(['to speak', 'to eat', 'to live', 'to go']))
   })
 
   it('uses fronts for reverse cards and skips duplicates of the answer', () => {
     const notes = [...basics, note('charlar', 'TO SPEAK')]
-    const c = practiceChoices(notes[0]!, 1, notes, seq())!
+    const c = cardChoices(notes[0]!, 1, notes, seq())!
     expect(c).toContain('hablar')
     expect(c.every((t) => !t.startsWith('to '))).toBe(true)
     expect(
-      practiceChoices(notes[0]!, 0, notes, seq())!.filter((t) => t.toLowerCase() === 'to speak'),
+      cardChoices(notes[0]!, 0, notes, seq())!.filter((t) => t.toLowerCase() === 'to speak'),
     ).toHaveLength(1)
   })
 
   it('is null without enough different answers', () => {
-    expect(practiceChoices(basics[0]!, 0, basics.slice(0, 3))).toBeNull()
+    expect(cardChoices(basics[0]!, 0, basics.slice(0, 3))).toBeNull()
   })
 
   it('draws cloze options from other cloze deletions only', () => {
@@ -117,21 +114,31 @@ describe('practiceChoices', () => {
       note('{{c1::Berlin}}', '', 'cloze'),
       ...basics,
     ]
-    const c = practiceChoices(notes[0]!, 0, notes, seq())!
+    const c = cardChoices(notes[0]!, 0, notes, seq())!
     expect(new Set(c)).toEqual(new Set(['Paris', 'Rome', 'Milan, Italy', 'Berlin']))
   })
 })
 
-describe('afterPracticeRating', () => {
+describe('requeue', () => {
   const q = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id }) as StudyCard)
   const ids = (cards: StudyCard[]) => cards.map((c) => c.id).join('')
 
   it('drops a known card', () => {
-    expect(ids(afterPracticeRating(q, false))).toBe('bcde')
+    expect(ids(requeue(q, false))).toBe('bcde')
   })
   it('puts Again three cards later, or last', () => {
-    expect(ids(afterPracticeRating(q, true))).toBe('bcdae')
-    expect(ids(afterPracticeRating(q.slice(0, 2), true))).toBe('ba')
-    expect(ids(afterPracticeRating(q.slice(0, 1), true))).toBe('a')
+    expect(ids(requeue(q, true))).toBe('bcdae')
+    expect(ids(requeue(q.slice(0, 2), true))).toBe('ba')
+    expect(ids(requeue(q.slice(0, 1), true))).toBe('a')
+  })
+})
+
+describe('startWith', () => {
+  it('moves the chosen card to the front, and leaves the queue alone otherwise', () => {
+    const queue = studyDeck([note('a', '1'), note('b', '2'), note('c', '3')], seq())
+    const last = queue[2]!.id
+    expect(startWith(queue, last).map((c) => c.id)).toEqual([last, queue[0]!.id, queue[1]!.id])
+    expect(startWith(queue, 'nope')).toBe(queue)
+    expect(startWith(queue, undefined)).toBe(queue)
   })
 })

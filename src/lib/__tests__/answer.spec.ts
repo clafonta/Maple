@@ -1,12 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  acceptedAnswers,
-  checkAnswer,
-  diffAnswer,
-  levenshtein,
-  normalize,
-  typedRating,
-} from '../answer'
+import { acceptedAnswers, checkAnswer, diffAnswer, levenshtein, normalize } from '../answer'
 
 it('normalize ignores case, spacing and surrounding punctuation', () => {
   expect(normalize('  To   Speak! ')).toBe('to speak')
@@ -37,13 +30,6 @@ describe('checkAnswer', () => {
   it('compares with the closest accepted answer', () => {
     expect(checkAnswer('to tel', 'to say; to tell').target).toBe('to tell')
   })
-})
-
-it('typedRating', () => {
-  expect(typedRating('wrong', 1000)).toBe(1)
-  expect(typedRating('close', 1000)).toBe(2)
-  expect(typedRating('correct', 20_000)).toBe(3)
-  expect(typedRating('correct', 4000)).toBe(4)
 })
 
 it('levenshtein', () => {

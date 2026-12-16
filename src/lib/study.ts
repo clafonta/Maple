@@ -1,8 +1,7 @@
-// Practice: run through the cards in a deck without touching the schedule. Built in the
-// browser from the notes the API returns. Cards that need work (last answer Again) come
-// first, most-missed first; the rest follow shuffled. "Again" puts the card back a few cards
-// later; anything else counts it as known for this run. Each answer is also sent to the API
-// to keep "needs work" current.
+// Studying a deck, in the browser, from the notes the API returns. Every card in the deck:
+// those that need work (last answer Again) first, most-missed first, then the rest shuffled.
+// "Again" puts the card back a few cards later; "Got it" counts it as known for this round.
+// Each answer is also sent to the API to keep "needs work" current. There is no schedule.
 
 import type { Note, StudyCard } from './api'
 import { cardFaces, CLOZE } from './cards'
@@ -34,7 +33,7 @@ function allClozeAnswers(text: string): string[] {
  * same kind from other notes (deletions for cloze, backs or fronts otherwise), shuffled.
  * Null when the deck doesn't have enough different answers.
  */
-export function practiceChoices(
+export function cardChoices(
   note: Note,
   template: number,
   notes: Note[],
@@ -61,19 +60,17 @@ export function practiceChoices(
 }
 
 /**
- * The cards of every note, shaped like the cards the study endpoint returns: those that need
- * work first (most-missed first, ties shuffled), then the rest shuffled. `weakOnly` keeps only
- * the cards that need work.
+ * The cards of every note, ready to study: those that need work first (most-missed first,
+ * ties shuffled), then the rest shuffled. `weakOnly` keeps only the cards that need work.
  */
-export function practiceDeck(notes: Note[], rng: Rng = Math.random, weakOnly = false): StudyCard[] {
+export function studyDeck(notes: Note[], rng: Rng = Math.random, weakOnly = false): StudyCard[] {
   const cards = notes.flatMap((note) =>
     note.cards.map((c): StudyCard => ({
       ...c,
       style: note.style,
       fields: note.fields,
       tags: note.tags,
-      intervals: {},
-      choices: practiceChoices(note, c.template, notes, rng),
+      choices: cardChoices(note, c.template, notes, rng),
     })),
   )
   // Shuffle, then a stable sort by misses: equally missed cards keep a random order.
@@ -97,9 +94,15 @@ export function needsWorkCount(notes: Note[]): number {
 }
 
 /** The queue after rating its first card: Again puts it back a few cards later. */
-export function afterPracticeRating(queue: StudyCard[], again: boolean): StudyCard[] {
+export function requeue(queue: StudyCard[], again: boolean): StudyCard[] {
   const [current, ...rest] = queue
   if (!current || !again) return rest
   const at = Math.min(AGAIN_GAP, rest.length)
   return [...rest.slice(0, at), current, ...rest.slice(at)]
+}
+
+/** The queue with one card moved to the front (Study now, after adding that card). */
+export function startWith(queue: StudyCard[], cardId: string | undefined): StudyCard[] {
+  const card = cardId ? queue.find((c) => c.id === cardId) : undefined
+  return card ? [card, ...queue.filter((c) => c !== card)] : queue
 }

@@ -171,8 +171,6 @@ export interface Deck {
   name: string
   description: string
   cardCount: number
-  /** New cards introduced per day when studying this deck (default 20). */
-  newPerDay: number
   createdAt: string
   updatedAt: string
 }
@@ -180,7 +178,6 @@ export interface Deck {
 export interface DeckFields {
   name?: string
   description?: string
-  newPerDay?: number
 }
 
 function jsonWithToken(accessToken: string, method: string, body: unknown): RequestInit {
@@ -249,7 +246,6 @@ export function updateDeck(
 }
 
 export type CardStyle = 'basic' | 'basic_reversed' | 'cloze'
-export type CardStatus = 'new' | 'learning' | 'relearning' | 'review'
 
 export interface NoteFields {
   front: string
@@ -259,9 +255,7 @@ export interface NoteFields {
 export interface CardSummary {
   id: string
   template: number
-  status: CardStatus
-  due: string | null
-  /** The last answer, in Study or Practice, was Again. Clears when answered right. */
+  /** The last answer was Again. Clears when answered right. */
   needsWork: boolean
   /** Every Again ever, to rank weak cards. */
   misses: number
@@ -286,24 +280,13 @@ export interface NoteInput {
   tags?: string[]
 }
 
-/** 1 Again, 2 Hard, 3 Good, 4 Easy */
-export type Rating = 1 | 2 | 3 | 4
-
+/** A card as studied: its summary plus the note's content. */
 export interface StudyCard extends CardSummary {
   style: CardStyle
   fields: NoteFields
   tags: string[]
-  /** When the card would next be due for each rating, keyed "1".."4". */
-  intervals: Record<string, string>
   /** Multiple-choice options (one is the answer), or null to study with Show answer. */
   choices: string[] | null
-}
-
-export interface StudyState {
-  counts: { new: number; learning: number; review: number }
-  card: StudyCard | null
-  nextDueAt: string | null
-  now: string
 }
 
 function notesPath(workspaceId: string, deckId: string, noteId?: string): string {
@@ -381,27 +364,11 @@ export function deleteNote(
   )
 }
 
-/** Take back a card's latest rating; returns the study state with that card next. */
-export function undoReview(
-  accessToken: string,
-  workspaceId: string,
-  deckId: string,
-  cardId: string,
-  tz: string,
-  fetchImpl: typeof fetch = fetch,
-) {
-  return request<StudyState>(
-    `${decksPath(workspaceId, deckId)}/cards/${encodeURIComponent(cardId)}/undo`,
-    jsonWithToken(accessToken, 'POST', { tz }),
-    fetchImpl,
-  )
-}
-
 /**
- * Record a Practice answer for "needs work" (the schedule doesn't change). To take one back,
- * send the same `again` with `undo` and what needsWork was before.
+ * Record an answer, for "needs work". To take one back, send the same `again` with `undo`
+ * and what needsWork was before.
  */
-export function practiceAnswer(
+export function answerCard(
   accessToken: string,
   workspaceId: string,
   deckId: string,
@@ -410,8 +377,22 @@ export function practiceAnswer(
   fetchImpl: typeof fetch = fetch,
 ) {
   return request<{ card: CardSummary; needsWorkBefore: boolean }>(
-    `${decksPath(workspaceId, deckId)}/cards/${encodeURIComponent(cardId)}/practice`,
+    `${decksPath(workspaceId, deckId)}/cards/${encodeURIComponent(cardId)}/answer`,
     jsonWithToken(accessToken, 'POST', body),
+    fetchImpl,
+  )
+}
+
+/** Start a deck fresh: forget which cards need work and how often each was missed. */
+export function resetDeck(
+  accessToken: string,
+  workspaceId: string,
+  deckId: string,
+  fetchImpl: typeof fetch = fetch,
+) {
+  return request<{ cleared: number }>(
+    `${decksPath(workspaceId, deckId)}/reset`,
+    jsonWithToken(accessToken, 'POST', {}),
     fetchImpl,
   )
 }
@@ -472,38 +453,6 @@ export function importNotes(
   )
 }
 
-export function getStudy(
-  accessToken: string,
-  workspaceId: string,
-  deckId: string,
-  tz: string,
-  fetchImpl: typeof fetch = fetch,
-  first?: string,
-) {
-  // first: a new card to start with (Study now after adding it).
-  const q = new URLSearchParams(first ? { tz, first } : { tz }).toString()
-  return request<StudyState>(
-    `${decksPath(workspaceId, deckId)}/study?${q}`,
-    { headers: bearer(accessToken) },
-    fetchImpl,
-  )
-}
-
-export function reviewCard(
-  accessToken: string,
-  workspaceId: string,
-  deckId: string,
-  cardId: string,
-  review: { rating: Rating; tz: string; durationMs?: number },
-  fetchImpl: typeof fetch = fetch,
-) {
-  return request<StudyState>(
-    `${decksPath(workspaceId, deckId)}/cards/${encodeURIComponent(cardId)}/review`,
-    jsonWithToken(accessToken, 'POST', review),
-    fetchImpl,
-  )
-}
-
 const MESSAGES: Record<string, string> = {
   front_required: 'Write something on the front.',
   cloze_required: 'Add at least one cloze deletion, like {{c1::Paris}}.',
@@ -517,10 +466,7 @@ const MESSAGES: Record<string, string> = {
   invalid_style: 'Choose a card style.',
   note_not_found: "That card doesn't exist, or it isn't yours.",
   card_not_found: "That card doesn't exist anymore.",
-  card_changed: 'This card was just reviewed somewhere else. Loading the next one.',
-  invalid_rating: 'Choose Again, Hard, Good or Easy.',
-  invalid_new_per_day: 'New cards per day must be a whole number from 0 to 9,999.',
-  undo_unavailable: "That rating can't be undone anymore.",
+  invalid_rating: 'Choose Again or Got it.',
   invalid_answer: 'Type an answer of up to 500 characters.',
   grading_unavailable: "Couldn't check that answer with Claude.",
   nothing_to_check: 'This card has no answer to check.',

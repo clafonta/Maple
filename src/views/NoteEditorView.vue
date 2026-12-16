@@ -186,24 +186,6 @@ const previews = computed(() => {
   }))
 })
 
-const reviewedCards = computed(
-  () => note.value?.cards.filter((c) => c.status !== 'new').length ?? 0,
-)
-/** A warning when saving would delete review history. */
-const historyWarning = computed(() => {
-  if (isNew.value || !note.value) return ''
-  const reviewed = note.value.cards.filter((c) => c.status !== 'new')
-  if (!reviewed.length) return ''
-  if ((note.value.style === 'cloze') !== isCloze.value)
-    return `Switching ${isCloze.value ? 'to' : 'from'} Cloze starts these cards over and deletes their review history.`
-  const keep = new Set(noteTemplates(style.value, front.value))
-  const lost = reviewed.filter((c) => !keep.has(c.template))
-  if (!lost.length) return ''
-  return isCloze.value
-    ? `Removing ${lost.map((c) => `c${c.template + 1}`).join(', ')} deletes ${lost.length === 1 ? 'its card' : 'their cards'} and review history.`
-    : 'Switching to Basic deletes the reverse card and its review history.'
-})
-
 watch(() => [props.id, props.deckId, props.noteId], load, { immediate: true })
 
 const field =
@@ -392,13 +374,6 @@ const field =
           Separate tags with spaces.
         </p>
 
-        <p
-          v-if="historyWarning"
-          class="mt-4 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:bg-amber-400/10 dark:text-amber-200"
-        >
-          {{ historyWarning }}
-        </p>
-
         <p v-if="saveError" class="mt-4 text-sm text-rose-600 dark:text-rose-400" role="alert">
           {{ saveError }}
         </p>
@@ -434,14 +409,7 @@ const field =
 
           <div v-if="!isNew" class="ml-auto">
             <div v-if="confirmingDelete" class="flex items-center gap-2">
-              <span class="text-sm text-stone-600 dark:text-stone-400">
-                Delete
-                {{
-                  reviewedCards
-                    ? `with ${reviewedCards === 1 ? 'its' : 'their'} review history`
-                    : 'this card'
-                }}?
-              </span>
+              <span class="text-sm text-stone-600 dark:text-stone-400"> Delete this card? </span>
               <button
                 type="button"
                 :disabled="deleting"

@@ -72,16 +72,14 @@ const router = createRouter({
       path: '/workspaces/:id/decks/:deckId/study',
       name: 'study',
       component: () => import('@/views/StudyView.vue'),
-      props: true,
+      // ?weak=1: only the cards that need work.
+      props: (route) => ({ ...route.params, weak: route.query.weak === '1' }),
       meta: { requiresAuth: true, immersive: true },
     },
     {
+      // Practice was merged into Study; old links still work.
       path: '/workspaces/:id/decks/:deckId/practice',
-      name: 'practice',
-      component: () => import('@/views/StudyView.vue'),
-      // ?weak=1: only the cards that need work.
-      props: (route) => ({ ...route.params, practice: true, weak: route.query.weak === '1' }),
-      meta: { requiresAuth: true, immersive: true },
+      redirect: (to) => ({ name: 'study', params: to.params, query: to.query }),
     },
     { path: '/status', name: 'status', component: () => import('@/views/StatusView.vue') },
     {

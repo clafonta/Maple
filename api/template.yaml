@@ -227,27 +227,11 @@ Resources:
             Method: DELETE
             Auth:
               Authorizer: CognitoJwt
-        GetStudy:
+        ResetDeck:
           Type: HttpApi
           Properties:
             ApiId: !Ref HttpApi
-            Path: /workspaces/{workspaceId}/decks/{deckId}/study
-            Method: GET
-            Auth:
-              Authorizer: CognitoJwt
-        ReviewCard:
-          Type: HttpApi
-          Properties:
-            ApiId: !Ref HttpApi
-            Path: /workspaces/{workspaceId}/decks/{deckId}/cards/{cardId}/review
-            Method: POST
-            Auth:
-              Authorizer: CognitoJwt
-        UndoReview:
-          Type: HttpApi
-          Properties:
-            ApiId: !Ref HttpApi
-            Path: /workspaces/{workspaceId}/decks/{deckId}/cards/{cardId}/undo
+            Path: /workspaces/{workspaceId}/decks/{deckId}/reset
             Method: POST
             Auth:
               Authorizer: CognitoJwt
@@ -259,11 +243,11 @@ Resources:
             Method: POST
             Auth:
               Authorizer: CognitoJwt
-        PracticeAnswer:
+        AnswerCard:
           Type: HttpApi
           Properties:
             ApiId: !Ref HttpApi
-            Path: /workspaces/{workspaceId}/decks/{deckId}/cards/{cardId}/practice
+            Path: /workspaces/{workspaceId}/decks/{deckId}/cards/{cardId}/answer
             Method: POST
             Auth:
               Authorizer: CognitoJwt
