@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { ChevronRight, Download, LoaderCircle, Pencil, Upload } from '@lucide/vue'
+import { ChevronRight, Download, LoaderCircle, Pencil, RotateCcw, Upload } from '@lucide/vue'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import DeckForm from '@/components/DeckForm.vue'
 import DeckNotes from '@/components/DeckNotes.vue'
 import OverflowMenu, { type MenuItem } from '@/components/OverflowMenu.vue'
@@ -10,24 +11,71 @@ import {
   errorMessage,
   getDeck,
   getWorkspace,
+  resetDeck,
   updateDeck,
   type Deck,
+  type Note,
   type Workspace,
 } from '@/lib/api'
 import { authed } from '@/lib/auth'
+import { needsWorkCount } from '@/lib/study'
 
 const props = defineProps<{ id: string; deckId: string }>()
 
-/** Less frequent deck actions, behind the ⋮ button. Export only when there's something to export. */
+/**
+ * Less frequent deck actions, behind the ⋮ button. Export and Reset only when the deck has
+ * cards.
+ */
 const moreActions = computed<MenuItem[]>(() => {
   const params = { id: props.id, deckId: props.deckId }
+  const hasCards = (deck.value?.cardCount ?? 0) > 0
   return [
     { label: 'Import cards', to: { name: 'deck-import', params }, icon: Upload },
-    ...((deck.value?.cardCount ?? 0) > 0
-      ? [{ label: 'Export cards', to: { name: 'deck-export', params }, icon: Download }]
+    ...(hasCards
+      ? [
+          { label: 'Export cards', to: { name: 'deck-export', params }, icon: Download },
+          { label: 'Reset progress', onSelect: askReset, icon: RotateCcw, danger: true },
+        ]
       : []),
   ]
 })
+
+// ------------------------------------------------------------------ reset
+// Forget which cards were missed, so Study stops putting them first. Asked in a dialog that
+// says exactly what will be cleared, since it can't be undone.
+
+const notes = ref<Note[]>([])
+const weakCount = computed(() => needsWorkCount(notes.value))
+const missTotal = computed(() =>
+  notes.value.reduce((sum, n) => sum + n.cards.reduce((s, c) => s + c.misses, 0), 0),
+)
+const confirmingReset = ref(false)
+const resetting = ref(false)
+const resetError = ref('')
+const resetDone = ref(false)
+/** Bumped after a reset, so the card list reloads without its needs-work marks. */
+const resetCount = ref(0)
+
+function askReset() {
+  resetError.value = ''
+  resetDone.value = false
+  confirmingReset.value = true
+}
+
+async function confirmReset() {
+  resetting.value = true
+  resetError.value = ''
+  try {
+    await authed((t) => resetDeck(t, props.id, props.deckId))
+    confirmingReset.value = false
+    resetDone.value = true
+    resetCount.value += 1
+  } catch (err) {
+    resetError.value = errorMessage(err)
+  } finally {
+    resetting.value = false
+  }
+}
 
 const workspace = ref<Workspace | null>(null)
 const deck = ref<Deck | null>(null)
@@ -162,7 +210,51 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
         </p>
       </div>
 
-      <DeckNotes :workspace-id="id" :deck-id="deckId" />
+      <p
+        v-if="resetDone"
+        class="mt-4 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:bg-emerald-400/10 dark:text-emerald-200"
+        role="status"
+      >
+        Progress reset. Every card in this deck starts fresh.
+      </p>
+
+      <DeckNotes :key="resetCount" :workspace-id="id" :deck-id="deckId" @loaded="notes = $event" />
+
+      <ConfirmDialog
+        :open="confirmingReset"
+        :title="`Reset progress for ${deck.name}?`"
+        confirm-label="Reset progress"
+        busy-label="Resetting"
+        :icon="RotateCcw"
+        :busy="resetting"
+        :error="resetError"
+        @confirm="confirmReset"
+        @cancel="confirmingReset = false"
+      >
+        <p>
+          Mochi forgets which cards you've missed in this deck, so Study stops putting them first
+          and every card starts even.
+        </p>
+        <ul
+          v-if="weakCount || missTotal"
+          class="mt-3 space-y-1 rounded-xl bg-stone-50 px-4 py-3 dark:bg-stone-800/60"
+        >
+          <li v-if="weakCount">
+            <strong class="font-semibold text-stone-900 dark:text-stone-100">{{
+              weakCount
+            }}</strong>
+            {{ weakCount === 1 ? 'card needs' : 'cards need' }} work now
+          </li>
+          <li v-if="missTotal">
+            <strong class="font-semibold text-stone-900 dark:text-stone-100">{{
+              missTotal
+            }}</strong>
+            {{ missTotal === 1 ? 'miss' : 'misses' }} recorded
+          </li>
+        </ul>
+        <p v-else class="mt-3">You haven't missed any cards in this deck yet.</p>
+        <p class="mt-3">Your cards themselves stay. This can't be undone.</p>
+      </ConfirmDialog>
     </template>
   </div>
 </template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// A "more actions" button (vertical ellipsis) that opens a short menu of links.
+// A "more actions" button (vertical ellipsis) that opens a short menu of links and actions.
 // Keyboard: Enter/Space/ArrowDown opens and focuses the first item; arrows, Home and End move
 // between items; Escape closes and returns focus to the button. Clicking outside closes it.
 import { nextTick, onBeforeUnmount, ref, watch, type Component } from 'vue'
@@ -8,8 +8,13 @@ import { EllipsisVertical } from '@lucide/vue'
 
 export interface MenuItem {
   label: string
-  to: RouteLocationRaw
+  /** A link... */
+  to?: RouteLocationRaw
+  /** ...or an action. */
+  onSelect?: () => void
   icon?: Component
+  /** Shown in red, after a divider: for actions that discard something. */
+  danger?: boolean
 }
 
 const props = withDefaults(defineProps<{ items: MenuItem[]; label?: string }>(), {
@@ -67,6 +72,18 @@ function onMenuKey(e: KeyboardEvent) {
   }
 }
 
+function select(item: MenuItem) {
+  close(!item.to)
+  item.onSelect?.()
+}
+
+const itemClass =
+  'flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium outline-none'
+const tone = (item: MenuItem) =>
+  item.danger
+    ? 'text-rose-700 hover:bg-rose-50 focus-visible:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-400/10 dark:focus-visible:bg-rose-400/10'
+    : 'text-stone-700 hover:bg-butter-100 focus-visible:bg-butter-100 dark:text-stone-200 dark:hover:bg-stone-800 dark:focus-visible:bg-stone-800'
+
 function onOutside(e: PointerEvent) {
   if (root.value && !root.value.contains(e.target as Node)) close()
 }
@@ -107,23 +124,45 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onOutside))
         class="absolute top-full right-0 z-20 mt-1 min-w-44 origin-top-right rounded-xl border border-stone-200 bg-white p-1 shadow-lg dark:border-stone-700 dark:bg-stone-900"
         @keydown="onMenuKey"
       >
-        <RouterLink
-          v-for="item in props.items"
-          :key="item.label"
-          :to="item.to"
-          role="menuitem"
-          tabindex="-1"
-          class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-stone-700 outline-none hover:bg-butter-100 focus-visible:bg-butter-100 dark:text-stone-200 dark:hover:bg-stone-800 dark:focus-visible:bg-stone-800"
-          @click="close()"
-        >
-          <component
-            :is="item.icon"
-            v-if="item.icon"
-            class="size-4 text-stone-500"
-            aria-hidden="true"
+        <template v-for="(item, i) in props.items" :key="item.label">
+          <div
+            v-if="item.danger && i > 0 && !props.items[i - 1]!.danger"
+            role="separator"
+            class="my-1 h-px bg-stone-100 dark:bg-stone-800"
           />
-          {{ item.label }}
-        </RouterLink>
+          <RouterLink
+            v-if="item.to"
+            :to="item.to"
+            role="menuitem"
+            tabindex="-1"
+            :class="[itemClass, tone(item)]"
+            @click="select(item)"
+          >
+            <component
+              :is="item.icon"
+              v-if="item.icon"
+              class="size-4 opacity-70"
+              aria-hidden="true"
+            />
+            {{ item.label }}
+          </RouterLink>
+          <button
+            v-else
+            type="button"
+            role="menuitem"
+            tabindex="-1"
+            :class="[itemClass, tone(item)]"
+            @click="select(item)"
+          >
+            <component
+              :is="item.icon"
+              v-if="item.icon"
+              class="size-4 opacity-70"
+              aria-hidden="true"
+            />
+            {{ item.label }}
+          </button>
+        </template>
       </div>
     </Transition>
   </div>

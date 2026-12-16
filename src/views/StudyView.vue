@@ -6,24 +6,14 @@
 //   Flip   - reveal the answer and say whether you knew it
 // "Again" brings a card back a few cards later and marks it as needing work; "Got it" clears
 // that. There is no schedule: the round runs in the browser, and each answer is saved so the
-// deck knows which cards need work. Before the round: start, or reset the deck's record and
-// start fresh. ?weak=1 studies only the cards that need work; ?first=<cardId> starts with
-// that card (Study now, after adding it). Either skips the start screen.
+// deck knows which cards need work (Reset, in the deck's ⋮ menu, forgets it). ?weak=1
+// studies only the cards that need work; ?first=<cardId> starts with that card (Study now,
+// after adding it).
 // Full screen and phone-first: the card fills the middle and turns over to show the
 // answer; everything to tap is in the bottom bar, within reach of a thumb.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import {
-  GraduationCap,
-  LoaderCircle,
-  PartyPopper,
-  Play,
-  RotateCcw,
-  Sparkles,
-  Target,
-  Undo2,
-  X,
-} from '@lucide/vue'
+import { LoaderCircle, PartyPopper, RotateCcw, Sparkles, Target, Undo2, X } from '@lucide/vue'
 import FlashCard from '@/components/FlashCard.vue'
 import {
   ApiError,
@@ -32,7 +22,6 @@ import {
   getDeck,
   gradeAnswer,
   listNotes,
-  resetDeck,
   type Deck,
   type Note,
   type StudyCard,
@@ -40,7 +29,7 @@ import {
 import { authed } from '@/lib/auth'
 import { checkAnswer, diffAnswer, normalize, type DiffPart } from '@/lib/answer'
 import { cardFaces, type TextPart } from '@/lib/cards'
-import { needsWorkCount, requeue, startWith, studyDeck } from '@/lib/study'
+import { requeue, startWith, studyDeck } from '@/lib/study'
 
 const props = defineProps<{ id: string; deckId: string; weak?: boolean }>()
 const route = useRoute()
@@ -59,8 +48,8 @@ function storedMode(): Mode {
   return v === 'choose' || v === 'flip' ? v : 'type'
 }
 
-/** start: before the round (start or reset); studying; done: the round is over. */
-const phase = ref<'start' | 'studying' | 'done'>('start')
+/** studying, until the round is over. */
+const phase = ref<'studying' | 'done'>('studying')
 const deck = ref<Deck | null>(null)
 const notes = ref<Note[]>([])
 const loading = ref(true)
@@ -71,10 +60,6 @@ const revealed = ref(false)
 const peeking = ref(false) // answer shown, but the card is turned back to the question
 const doneCount = ref(0) // cards answered Got it this round
 const choosingAnswer = ref(false) // Type/Choose: the user overrides Mochi's verdict
-
-// Reset (start screen)
-const confirmingReset = ref(false)
-const resetting = ref(false)
 
 // Type
 const typed = ref('')
@@ -106,14 +91,6 @@ const MAX_UNDO = 50
 /** Each card's "needs work" as this round leaves it. */
 const needsWork = ref(new Map<string, boolean>())
 const weakLeft = computed(() => [...needsWork.value.values()].filter(Boolean).length)
-const cardTotal = computed(() => notes.value.reduce((sum, n) => sum + n.cards.length, 0))
-/** Cards that need work going in (the start screen). */
-const weakAtStart = computed(() => needsWorkCount(notes.value))
-/** Anything for Reset to forget: a card that needs work or was ever missed. */
-const hasRecord = computed(() =>
-  notes.value.some((n) => n.cards.some((c) => c.needsWork || c.misses > 0)),
-)
-
 /** Answers go to the server one at a time, in order, without holding up the card. */
 let saves: Promise<unknown> = Promise.resolve()
 function saveAnswer(cardId: string, body: Parameters<typeof answerCard>[4]) {
@@ -211,13 +188,12 @@ function setMode(m: Mode) {
   void focusForCard()
 }
 
-/** Load the deck and its cards; show the start screen, or go straight in. */
+/** Load the deck and its cards, and start a round. */
 async function load() {
   const first = typeof route.query.first === 'string' ? route.query.first : undefined
   loading.value = true
   notFound.value = false
   error.value = ''
-  confirmingReset.value = false
   try {
     await saves // so a new round sees the last round's answers
     const [d, n] = await Promise.all([
@@ -226,13 +202,9 @@ async function load() {
     ])
     deck.value = d.deck
     notes.value = n.notes
-    if (props.weak || first) {
-      startRound(first)
-      // Only the first load: drop ?first= so a reload starts the usual way.
-      if (first) void router.replace({ query: props.weak ? { weak: '1' } : {} })
-    } else {
-      phase.value = 'start'
-    }
+    startRound(first)
+    // Only the first load: drop ?first= so a reload starts the usual way.
+    if (first) void router.replace({ query: props.weak ? { weak: '1' } : {} })
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) notFound.value = true
     else error.value = errorMessage(err)
@@ -252,32 +224,6 @@ function startRound(first?: string) {
   doneCount.value = 0
   phase.value = 'studying'
   showNext()
-}
-
-/** Another round, with the answers from this one. */
-async function studyAgain() {
-  await load()
-  if (!props.weak && phase.value === 'start') startRound()
-}
-
-/** Forget which cards need work in this deck, then start fresh. */
-async function resetAndStart() {
-  resetting.value = true
-  error.value = ''
-  try {
-    await saves
-    await authed((t) => resetDeck(t, props.id, props.deckId))
-    notes.value = notes.value.map((n) => ({
-      ...n,
-      cards: n.cards.map((c) => ({ ...c, needsWork: false, misses: 0 })),
-    }))
-    confirmingReset.value = false
-    startRound()
-  } catch (err) {
-    error.value = errorMessage(err)
-  } finally {
-    resetting.value = false
-  }
 }
 
 async function afterAnswer(again: boolean) {
@@ -535,7 +481,6 @@ watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
       </button>
     </header>
     <div
-      v-if="phase !== 'start'"
       class="h-1 shrink-0 overflow-hidden rounded-full bg-butter-100 dark:bg-stone-800"
       role="progressbar"
       :aria-valuenow="Math.round(progress * 100)"
@@ -555,101 +500,6 @@ watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
 
     <div v-else-if="notFound" class="flex flex-1 flex-col items-center justify-center text-center">
       <h1 class="text-xl font-semibold">Deck not found</h1>
-    </div>
-
-    <!-- Before the round: start, or reset this deck's record first -->
-    <div
-      v-else-if="phase === 'start' && deck"
-      class="flex flex-1 flex-col items-center justify-center px-2 text-center"
-    >
-      <span
-        class="flex size-16 items-center justify-center rounded-3xl bg-butter-100 text-butter-700 dark:bg-butter-400/10 dark:text-butter-300"
-      >
-        <GraduationCap class="size-8" aria-hidden="true" />
-      </span>
-      <h1 class="mt-5 text-2xl font-semibold">
-        {{ cardTotal ? `Study ${deck.name}` : 'No cards to study yet' }}
-      </h1>
-      <p class="mt-2 max-w-sm text-stone-600 dark:text-stone-400">
-        <template v-if="cardTotal">
-          {{ cardTotal }} {{ cardTotal === 1 ? 'card' : 'cards'
-          }}<template v-if="weakAtStart">
-            · {{ weakAtStart }} {{ weakAtStart === 1 ? 'needs' : 'need' }} work, so
-            {{ weakAtStart === 1 ? 'it comes' : 'they come' }} first</template
-          >.
-        </template>
-        <template v-else>Add some cards to this deck first.</template>
-      </p>
-      <p v-if="error" class="mt-3 text-sm text-rose-600 dark:text-rose-400" role="alert">
-        {{ error }}
-      </p>
-
-      <div v-if="!cardTotal" class="mt-8 flex w-full max-w-xs flex-col gap-2">
-        <RouterLink
-          :to="addCardLink"
-          class="rounded-2xl bg-butter-400 px-4 py-3.5 text-lg font-semibold text-butter-950 shadow-sm hover:bg-butter-300 dark:bg-butter-300 dark:hover:bg-butter-200"
-        >
-          Add a card
-        </RouterLink>
-      </div>
-
-      <!-- Reset: confirm first, since it can't be undone -->
-      <div
-        v-else-if="confirmingReset"
-        class="mt-8 w-full max-w-xs rounded-3xl border border-rose-200 bg-rose-50 p-5 text-left dark:border-rose-400/30 dark:bg-rose-400/10"
-        role="alertdialog"
-        aria-labelledby="reset-title"
-        aria-describedby="reset-text"
-      >
-        <h2 id="reset-title" class="font-semibold text-rose-900 dark:text-rose-100">
-          Start this deck fresh?
-        </h2>
-        <p id="reset-text" class="mt-1 text-sm text-rose-800 dark:text-rose-200">
-          Mochi forgets which cards need work and how often you missed each one, for this deck only.
-          Your cards stay. This can't be undone.
-        </p>
-        <div class="mt-4 flex flex-col gap-2">
-          <button
-            type="button"
-            :disabled="resetting"
-            class="inline-flex items-center justify-center gap-2 rounded-2xl bg-rose-600 px-4 py-3 font-semibold text-white shadow-sm hover:bg-rose-500 disabled:opacity-70 dark:bg-rose-500 dark:hover:bg-rose-400"
-            @click="resetAndStart"
-          >
-            <LoaderCircle v-if="resetting" class="size-5 animate-spin" aria-hidden="true" />
-            <RotateCcw v-else class="size-5" aria-hidden="true" />
-            {{ resetting ? 'Resetting' : 'Reset and start' }}
-          </button>
-          <button
-            type="button"
-            :disabled="resetting"
-            class="rounded-2xl px-4 py-2.5 font-semibold text-rose-800 hover:bg-rose-100 dark:text-rose-200 dark:hover:bg-rose-400/10"
-            @click="confirmingReset = false"
-          >
-            Cancel
-          </button>
-        </div>
-      </div>
-
-      <div v-else class="mt-8 flex w-full max-w-xs flex-col gap-2">
-        <button
-          type="button"
-          class="inline-flex items-center justify-center gap-2 rounded-2xl bg-butter-400 px-4 py-3.5 text-lg font-semibold text-butter-950 shadow-sm hover:bg-butter-300 dark:bg-butter-300 dark:hover:bg-butter-200"
-          @click="startRound()"
-        >
-          <Play class="size-5" aria-hidden="true" /> Start studying
-        </button>
-        <button
-          v-if="hasRecord"
-          type="button"
-          class="inline-flex items-center justify-center gap-2 rounded-2xl border border-stone-200 px-4 py-3 font-semibold text-stone-700 hover:bg-butter-100 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-stone-800"
-          @click="confirmingReset = true"
-        >
-          <RotateCcw class="size-5" aria-hidden="true" /> Reset and start fresh
-        </button>
-        <p v-if="hasRecord" class="mt-1 text-xs text-stone-500 dark:text-stone-400">
-          Reset forgets which cards need work, so every card starts even.
-        </p>
-      </div>
     </div>
 
     <template v-else-if="card && faces">
@@ -1050,6 +900,13 @@ watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
         {{ error }}
       </p>
       <div class="mt-8 flex w-full max-w-xs flex-col gap-2">
+        <RouterLink
+          v-if="!roundTotal && !weak"
+          :to="addCardLink"
+          class="rounded-2xl bg-butter-400 px-4 py-3.5 text-lg font-semibold text-butter-950 shadow-sm hover:bg-butter-300 dark:bg-butter-300 dark:hover:bg-butter-200"
+        >
+          Add a card
+        </RouterLink>
         <!-- Drill just the ones missed -->
         <RouterLink
           v-if="!weak && weakLeft"
@@ -1068,7 +925,7 @@ watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
               ? 'border border-stone-200 text-stone-700 hover:bg-butter-100 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-stone-800'
               : 'bg-butter-400 text-lg text-butter-950 shadow-sm hover:bg-butter-300 dark:bg-butter-300 dark:hover:bg-butter-200'
           "
-          @click="studyAgain"
+          @click="load"
         >
           <RotateCcw class="size-5" aria-hidden="true" />
           {{ weak ? 'Study weak cards again' : 'Study all cards again' }}

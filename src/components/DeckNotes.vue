@@ -8,6 +8,8 @@ import { cardLabel, clozePlain, STYLE_LABELS } from '@/lib/cards'
 import { needsWorkCount } from '@/lib/study'
 
 const props = defineProps<{ workspaceId: string; deckId: string }>()
+/** The deck's cards once loaded, so the deck page can describe what Reset would clear. */
+const emit = defineEmits<{ loaded: [notes: Note[]] }>()
 
 const notes = ref<Note[]>([])
 const loading = ref(true)
@@ -19,6 +21,7 @@ async function load() {
   loadError.value = ''
   try {
     notes.value = (await authed((t) => listNotes(t, props.workspaceId, props.deckId))).notes
+    emit('loaded', notes.value)
   } catch (err) {
     loadError.value = errorMessage(err)
   } finally {

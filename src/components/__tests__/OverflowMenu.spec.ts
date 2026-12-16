@@ -85,3 +85,30 @@ describe('OverflowMenu', () => {
     expect(button.attributes('aria-expanded')).toBe('false')
   })
 })
+
+describe('OverflowMenu actions', () => {
+  it('runs an action item, after a divider when it is a danger item', async () => {
+    let ran = 0
+    wrapper = mount(OverflowMenu, {
+      props: {
+        items: [
+          { label: 'Import cards', to: { name: 'import' } },
+          { label: 'Reset progress', onSelect: () => ran++, danger: true },
+        ],
+      },
+      global: { plugins: [router] },
+      attachTo: document.body,
+    })
+    await router.isReady()
+    const button = wrapper.get('button[aria-haspopup="menu"]')
+    await button.trigger('click')
+    await nextTick()
+    expect(document.querySelectorAll('[role="separator"]')).toHaveLength(1)
+    const reset = items()[1]!
+    expect(reset.tagName).toBe('BUTTON')
+    reset.click()
+    await nextTick()
+    expect(ran).toBe(1)
+    expect(button.attributes('aria-expanded')).toBe('false')
+  })
+})
