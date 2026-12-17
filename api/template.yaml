@@ -100,9 +100,15 @@ Resources:
                 - s3:PutObject
                 - s3:PutObjectTagging
                 - s3:GetObject
+                - s3:GetObjectTagging
                 - s3:DeleteObject
                 - s3:DeleteObjectTagging
               Resource: !Sub arn:${AWS::Partition}:s3:::mochi-media-${Environment}-${AWS::AccountId}/img/*
+            # Checking uploaded images for content Mochi doesn't allow (it has no resource ARNs).
+            - Sid: ModerateCardImages
+              Effect: Allow
+              Action: rekognition:DetectModerationLabels
+              Resource: "*"
             - Sid: ListCardImages
               Effect: Allow
               Action: s3:ListBucket
@@ -176,6 +182,14 @@ Resources:
           Properties:
             ApiId: !Ref HttpApi
             Path: /workspaces/{workspaceId}/images
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwt
+        CheckImage:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /workspaces/{workspaceId}/images/{imageId}/check
             Method: POST
             Auth:
               Authorizer: CognitoJwt

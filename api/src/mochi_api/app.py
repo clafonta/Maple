@@ -169,6 +169,13 @@ def create_image_upload(event: Event, workspace_id: str) -> Response:
     return json_response(201, {"upload": upload})
 
 
+def check_image(event: Event, workspace_id: str, image_id: str) -> Response:
+    owner = user_id(event)
+    workspaces.get_workspace(owner, workspace_id)
+    media.check(owner, workspace_id, notes.clean_image(image_id) or "")
+    return json_response(200, {"status": "ok"})
+
+
 def delete_workspace(event: Event, workspace_id: str) -> Response:
     deleted = notes.delete_workspace(user_id(event), workspace_id)
     return json_response(200, {"status": "deleted", **deleted})
@@ -254,6 +261,11 @@ PATTERN_ROUTES: list[tuple[str, re.Pattern[str], Callable[..., Response]]] = [
     ("DELETE", re.compile(r"^/workspaces/(?P<workspace_id>[^/]+)$"), delete_workspace),
     ("PUT", re.compile(r"^/workspaces/(?P<workspace_id>[^/]+)/repetition$"), set_repetition),
     ("POST", re.compile(r"^/workspaces/(?P<workspace_id>[^/]+)/images$"), create_image_upload),
+    (
+        "POST",
+        re.compile(r"^/workspaces/(?P<workspace_id>[^/]+)/images/(?P<image_id>[^/]+)/check$"),
+        check_image,
+    ),
     ("GET", re.compile(r"^/workspaces/(?P<workspace_id>[^/]+)/decks$"), list_decks),
     ("POST", re.compile(r"^/workspaces/(?P<workspace_id>[^/]+)/decks$"), create_deck),
     (

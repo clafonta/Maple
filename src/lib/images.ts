@@ -1,6 +1,6 @@
 // Getting a picture ready to upload, in the browser: decode it, shrink it so its longer side
-// is at most MAX_SIDE pixels, and encode it as WebP (keeps transparency, small files). Browsers
-// that can't write WebP get PNG, or JPEG when a PNG would be too big.
+// is at most MAX_SIDE pixels, and encode it as PNG when it has see-through parts (a country
+// shape) and JPEG otherwise (photos). The API's image check reads only these two formats.
 import type { ImageType } from './api'
 
 export const MAX_SIDE = 1024
@@ -24,6 +24,12 @@ export function fitSize(width: number, height: number, max = MAX_SIDE) {
   }
 }
 
+/** Whether any pixel is at all see-through (RGBA bytes). */
+export function hasTransparency(rgba: Uint8ClampedArray): boolean {
+  for (let i = 3; i < rgba.length; i += 4) if (rgba[i]! < 255) return true
+  return false
+}
+
 export async function prepareImage(file: File): Promise<{ blob: Blob; type: ImageType }> {
   if (!file.type.startsWith('image/')) throw new ImageError('Choose an image file.')
   if (file.size > MAX_INPUT) throw new ImageError('That image is too big. Try one under 25 MB.')
@@ -43,12 +49,14 @@ export async function prepareImage(file: File): Promise<{ blob: Blob; type: Imag
   ctx.drawImage(bitmap, 0, 0, width, height)
   bitmap.close()
 
-  const webp = await toBlob(canvas, 'image/webp', 0.85)
-  if (webp?.type === 'image/webp' && webp.size <= MAX_BYTES)
-    return { blob: webp, type: 'image/webp' }
-  const png = await toBlob(canvas, 'image/png')
-  if (png && png.size <= MAX_BYTES) return { blob: png, type: 'image/png' }
-  const jpeg = await toBlob(canvas, 'image/jpeg', 0.85)
-  if (jpeg && jpeg.size <= MAX_BYTES) return { blob: jpeg, type: 'image/jpeg' }
+  if (hasTransparency(ctx.getImageData(0, 0, width, height).data)) {
+    const png = await toBlob(canvas, 'image/png')
+    if (png && png.size <= MAX_BYTES) return { blob: png, type: 'image/png' }
+  } else {
+    for (const quality of [0.85, 0.7]) {
+      const jpeg = await toBlob(canvas, 'image/jpeg', quality)
+      if (jpeg && jpeg.size <= MAX_BYTES) return { blob: jpeg, type: 'image/jpeg' }
+    }
+  }
   throw new ImageError('That image is too detailed to upload. Try a smaller one.')
 }

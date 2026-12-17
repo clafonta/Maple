@@ -1,10 +1,11 @@
 <script setup lang="ts">
 // One optional image for a card side: add, replace or remove it. A picked file is shrunk in
-// the browser (lib/images) and uploaded at once; the note keeps it when saved. v-model is the
+// the browser (lib/images), uploaded at once and checked by the API for content Mochi doesn't
+// allow; the note keeps it when saved. v-model is the
 // image id; `src` shows the current image (a link from the API, or the picked file).
 import { onBeforeUnmount, ref } from 'vue'
 import { ImagePlus, LoaderCircle, RefreshCw, X } from '@lucide/vue'
-import { createImageUpload, errorMessage, uploadImage } from '@/lib/api'
+import { checkImage, createImageUpload, errorMessage, uploadImage } from '@/lib/api'
 import { authed } from '@/lib/auth'
 import { ImageError, prepareImage } from '@/lib/images'
 
@@ -36,6 +37,7 @@ async function onPick(e: Event) {
     const { blob, type } = await prepareImage(file)
     const { upload } = await authed((t) => createImageUpload(t, props.workspaceId, type))
     await uploadImage(upload, blob)
+    await authed((t) => checkImage(t, props.workspaceId, upload.id))
     id.value = upload.id
     setPreview(URL.createObjectURL(blob))
   } catch (err) {

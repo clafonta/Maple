@@ -4,7 +4,7 @@ import LegalPage from '@/components/LegalPage.vue'
 </script>
 
 <template>
-  <LegalPage title="Terms" updated="December 16, 2026">
+  <LegalPage title="Terms" updated="December 17, 2026">
     <p>
       These terms apply when you use Mochi at mochinow.com. By signing in, you agree to them. If you
       don't agree, please don't use Mochi.
@@ -31,6 +31,14 @@ import LegalPage from '@/components/LegalPage.vue'
       What you write in Mochi stays yours. You give us permission to store it and show it to you,
       only so Mochi works. Don't use Mochi to store anything unlawful, or anything you don't have
       the right to use.
+    </p>
+
+    <h2>Images</h2>
+    <p>
+      Images you add to cards are checked automatically when you upload them. Images can't show
+      sexual or explicit content, graphic violence or gore, or hate symbols, and you need the right
+      to use them. Images that don't pass the check are deleted right away. Anatomy, art and history
+      images are fine as long as they aren't explicit or graphic.
     </p>
 
     <h2>Using Mochi fairly</h2>

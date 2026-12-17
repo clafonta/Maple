@@ -6,14 +6,18 @@ so every key is scoped to the signed-in user, and deleting a workspace deletes i
 
 Uploading: the browser asks for an upload (new_upload), then posts the file straight to S3
 with the signed form, which only accepts an image of one of TYPES, up to MAX_BYTES, tagged
-state=pending. Saving a note with the image clears the tag (keep). The bucket's lifecycle
-rule deletes pending images after a day, so uploads that were never saved clean themselves up.
+state=pending. The browser then asks for it to be checked (check): Amazon Rekognition looks
+for content Mochi doesn't allow (BLOCKED); a flagged image is deleted at once, and one that
+passes is tagged moderation=passed. Only a checked image can be saved on a note (keep), which
+drops state=pending. The bucket's lifecycle rule deletes pending images after a day, so
+uploads that were never saved clean themselves up.
 
 Showing: notes carry short-lived signed links (url), so only their owner can see them.
 """
 
 from __future__ import annotations
 
+import logging
 import os
 import uuid
 from functools import cache
@@ -23,12 +27,67 @@ from botocore.exceptions import ClientError
 
 from mochi_api.errors import ApiError
 
-TYPES = ("image/webp", "image/png", "image/jpeg")
+logger = logging.getLogger(__name__)
+
+# Rekognition reads JPEG and PNG only (photos as JPEG; PNG keeps transparency).
+TYPES = ("image/png", "image/jpeg")
 MAX_BYTES = 2_000_000
 UPLOAD_TTL = 600  # seconds to start the upload
 URL_TTL = 6 * 3600  # how long a link to an image works
 PENDING = "<Tagging><TagSet><Tag><Key>state</Key><Value>pending</Value></Tag></TagSet></Tagging>"
 CACHE = "private, max-age=31536000, immutable"  # an image never changes; a new one gets a new id
+
+
+# What Mochi doesn't allow, by Rekognition moderation label (a label is blocked when it, or
+# the label it belongs to, is here). Explicit content, graphic violence and gore, disturbing
+# imagery and hate symbols are blocked. Non-explicit nudity (art, anatomy), swimwear, alcohol,
+# tobacco, drugs and weapons on their own are allowed: they have a place in study cards.
+BLOCKED = frozenset(
+    {
+        # Rekognition's current categories
+        "Explicit",
+        "Explicit Nudity",
+        "Explicit Sexual Activity",
+        "Sex Toys",
+        "Blood & Gore",
+        "Weapon Violence",
+        "Physical Violence",
+        "Self-Harm",
+        "Self Harm",
+        "Visually Disturbing",
+        "Hate Symbols",
+        # Older names for the same things
+        "Sexual Activity",
+        "Graphic Violence Or Gore",
+        "Graphic Violence",
+        "Emaciated Bodies",
+        "Corpses",
+        "Nazi Party",
+        "White Supremacy",
+        "Extremist",
+    }
+)
+MIN_CONFIDENCE = 70.0
+PASSED = {"Key": "moderation", "Value": "passed"}
+
+
+@cache
+def rekognition():
+    import boto3
+
+    return boto3.client("rekognition")
+
+
+def blocked_labels(labels: list[dict[str, Any]]) -> list[str]:
+    """The names of detected labels Mochi blocks."""
+    return sorted(
+        {
+            label["Name"]
+            for label in labels
+            if label.get("Confidence", 0) >= MIN_CONFIDENCE
+            and (label["Name"] in BLOCKED or label.get("ParentName") in BLOCKED)
+        }
+    )
 
 
 @cache
@@ -63,9 +122,7 @@ def new_upload(owner_id: str, workspace_id: str, content_type: Any) -> dict[str,
     return {"id": image_id, "url": post["url"], "fields": post["fields"]}
 
 
-def keep(owner_id: str, workspace_id: str, image_id: str) -> None:
-    """A note now uses this image: check it was uploaded, and stop it expiring."""
-    k = key(owner_id, workspace_id, image_id)
+def _head(k: str) -> dict[str, Any]:
     try:
         head = s3().head_object(Bucket=bucket(), Key=k)
     except ClientError as err:
@@ -74,7 +131,38 @@ def keep(owner_id: str, workspace_id: str, image_id: str) -> None:
         raise
     if head.get("ContentType") not in TYPES:
         raise ApiError("invalid_image", 400)
-    s3().delete_object_tagging(Bucket=bucket(), Key=k)
+    return head
+
+
+def check(owner_id: str, workspace_id: str, image_id: str) -> None:
+    """Check an uploaded image for content Mochi doesn't allow. A flagged image is deleted and
+    refused (image_not_allowed); one that passes is marked, so a note can keep it."""
+    k = key(owner_id, workspace_id, image_id)
+    _head(k)
+    res = rekognition().detect_moderation_labels(
+        Image={"S3Object": {"Bucket": bucket(), "Name": k}}, MinConfidence=MIN_CONFIDENCE
+    )
+    flagged = blocked_labels(res.get("ModerationLabels", []))
+    if flagged:
+        s3().delete_object(Bucket=bucket(), Key=k)
+        # Labels only, nothing that identifies the person or the image's content beyond them.
+        logger.info("image refused: %s", ", ".join(flagged))
+        raise ApiError("image_not_allowed", 422)
+    s3().put_object_tagging(
+        Bucket=bucket(),
+        Key=k,
+        Tagging={"TagSet": [{"Key": "state", "Value": "pending"}, PASSED]},
+    )
+
+
+def keep(owner_id: str, workspace_id: str, image_id: str) -> None:
+    """A note now uses this image: it must have been uploaded and checked. Stops it expiring."""
+    k = key(owner_id, workspace_id, image_id)
+    _head(k)
+    tags = s3().get_object_tagging(Bucket=bucket(), Key=k)["TagSet"]
+    if PASSED not in tags:
+        raise ApiError("invalid_image", 400, "that image wasn't checked")
+    s3().put_object_tagging(Bucket=bucket(), Key=k, Tagging={"TagSet": [PASSED]})
 
 
 def url(owner_id: str, workspace_id: str, image_id: str) -> str:

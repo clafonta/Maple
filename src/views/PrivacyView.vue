@@ -4,7 +4,7 @@ import LegalPage from '@/components/LegalPage.vue'
 </script>
 
 <template>
-  <LegalPage title="Privacy" updated="December 16, 2026">
+  <LegalPage title="Privacy" updated="December 17, 2026">
     <p>
       Mochi is a simple flashcard app. This page explains what we keep about you, why, and who else
       handles it. The short version: we keep your phone number and the cards you write, we use them
@@ -20,7 +20,9 @@ import LegalPage from '@/components/LegalPage.vue'
       <li>
         <strong>What you make in Mochi:</strong> your workspaces, decks and cards (including any
         images you add to them), and, for each card, how often you've missed it, so Study can show
-        those cards first. Images are private to your account and are deleted with their card.
+        those cards first. Images are private to your account and are deleted with their card. When
+        you upload an image, Amazon Rekognition (an AWS service) checks it for content Mochi doesn't
+        allow.
       </li>
       <li>
         <strong>In your browser:</strong> your sign-in session and a few settings (light or dark
