@@ -39,4 +39,7 @@ npm-debug.log*
 .DS_Store
 *.sw?
 
+# Screenshots
+screenshots
+
 /amplify.local.json
