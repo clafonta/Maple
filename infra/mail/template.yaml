@@ -1,0 +1,201 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >-
+  Email forwarding for mochinow.com: Amazon SES receives mail for privacy@mochinow.com,
+  keeps it briefly in a private S3 bucket, and a Lambda function resends it to one inbox
+  (the original sender becomes the Reply-To). Also publishes the MX and DKIM records in
+  Route 53. One stack for the domain, shared by every environment.
+
+Parameters:
+  Domain:
+    Type: String
+    Default: mochinow.com
+  HostedZoneId:
+    Type: AWS::Route53::HostedZone::Id
+    Description: The Route 53 hosted zone for the domain.
+  Recipients:
+    Type: CommaDelimitedList
+    Default: privacy@mochinow.com
+    Description: Addresses at the domain whose mail is forwarded.
+  ForwardTo:
+    Type: String
+    AllowedPattern: "[^@\\s]+@[^@\\s]+\\.[^@\\s]+"
+    NoEcho: true
+    Description: >-
+      The inbox that gets the mail. Passed at deploy time, never committed. SES emails it a
+      verification link once; forwarding starts after it's clicked.
+
+Resources:
+  # ------------------------------------------------------------------ domain in SES
+  DomainIdentity:
+    Type: AWS::SES::EmailIdentity
+    Properties:
+      EmailIdentity: !Ref Domain
+      DkimSigningAttributes:
+        NextSigningKeyLength: RSA_2048_BIT
+
+  # Forwarded mail is sent from the domain and signed with its DKIM keys, so inboxes trust it.
+  DkimRecord1:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !GetAtt DomainIdentity.DkimDNSTokenName1
+      Type: CNAME
+      TTL: "1800"
+      ResourceRecords: [!GetAtt DomainIdentity.DkimDNSTokenValue1]
+  DkimRecord2:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !GetAtt DomainIdentity.DkimDNSTokenName2
+      Type: CNAME
+      TTL: "1800"
+      ResourceRecords: [!GetAtt DomainIdentity.DkimDNSTokenValue2]
+  DkimRecord3:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !GetAtt DomainIdentity.DkimDNSTokenName3
+      Type: CNAME
+      TTL: "1800"
+      ResourceRecords: [!GetAtt DomainIdentity.DkimDNSTokenValue3]
+
+  # Mail for the domain is delivered to SES in this region.
+  MxRecord:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Ref Domain
+      Type: MX
+      TTL: "1800"
+      ResourceRecords: [!Sub "10 inbound-smtp.${AWS::Region}.amazonaws.com"]
+
+  # SES starts in its sandbox, where it only sends to verified addresses: verify the inbox.
+  ForwardToIdentity:
+    Type: AWS::SES::EmailIdentity
+    Properties:
+      EmailIdentity: !Ref ForwardTo
+
+  # ------------------------------------------------------------------ receiving
+  MailBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      # Messages are only kept long enough to forward them (and to look into a failure).
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-mail
+            Status: Enabled
+            ExpirationInDays: 14
+
+  MailBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref MailBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowSesToStoreMail
+            Effect: Allow
+            Principal: { Service: ses.amazonaws.com }
+            Action: s3:PutObject
+            Resource: !Sub "${MailBucket.Arn}/inbound/*"
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub "arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:receipt-rule-set/mochi-mail:receipt-rule/*"
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource: [!GetAtt MailBucket.Arn, !Sub "${MailBucket.Arn}/*"]
+            Condition:
+              Bool: { aws:SecureTransport: "false" }
+
+  Forwarder:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: Resends mail SES received for the domain to one inbox.
+      CodeUri: src/
+      Handler: forwarder.handler
+      Runtime: python3.13
+      Architectures: [arm64]
+      MemorySize: 256
+      Timeout: 30
+      Environment:
+        Variables:
+          BUCKET: !Ref MailBucket
+          PREFIX: inbound/
+          FORWARD_TO: !Ref ForwardTo
+          DOMAIN: !Ref Domain
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: s3:GetObject
+              Resource: !Sub "${MailBucket.Arn}/inbound/*"
+            - Effect: Allow
+              Action: ses:SendRawEmail
+              Resource:
+                - !Sub "arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/${Domain}"
+                - !Sub "arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/${ForwardTo}"
+
+  ForwarderLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${Forwarder}"
+      RetentionInDays: 30
+
+  AllowSesToInvokeForwarder:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Forwarder
+      Action: lambda:InvokeFunction
+      Principal: ses.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub "arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:receipt-rule-set/mochi-mail:receipt-rule/*"
+
+  # SES has one active rule set per region; activate this one once after the first deploy:
+  #   aws ses set-active-receipt-rule-set --rule-set-name mochi-mail
+  RuleSet:
+    Type: AWS::SES::ReceiptRuleSet
+    Properties:
+      RuleSetName: mochi-mail
+
+  ForwardRule:
+    Type: AWS::SES::ReceiptRule
+    DependsOn: [MailBucketPolicy, AllowSesToInvokeForwarder]
+    Properties:
+      RuleSetName: !Ref RuleSet
+      Rule:
+        Name: forward
+        Enabled: true
+        ScanEnabled: true
+        TlsPolicy: Optional
+        Recipients: !Ref Recipients
+        Actions:
+          - S3Action:
+              BucketName: !Ref MailBucket
+              ObjectKeyPrefix: inbound/
+          - LambdaAction:
+              FunctionArn: !GetAtt Forwarder.Arn
+              InvocationType: Event
+
+Outputs:
+  MailBucket:
+    Value: !Ref MailBucket
+  Forwarder:
+    Value: !Ref Forwarder
+  RuleSet:
+    Value: !Ref RuleSet

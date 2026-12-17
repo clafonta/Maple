@@ -98,6 +98,8 @@ aws amplifygen3 var set VITE_API_URL <ApiUrl> -e preview
 
 ## Docs
 
+- Email: mail to privacy@mochinow.com is forwarded to one inbox by the `mochi-mail` stack in `infra/mail/` (SES receiving, a private S3 bucket, a forwarder Lambda, and the MX/DKIM records). Deployed by hand with an admin role; see its `samconfig.toml`.
+
 - AWS permissions in `docs/aws/`:
   - [`mochi-dev` user: Amplify](docs/aws/mochi-dev-policy.json)
   - [`mochi-dev` user: Python API deploys](docs/aws/mochi-api-deploy-policy.json)
