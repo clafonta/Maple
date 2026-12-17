@@ -62,12 +62,22 @@ const { state } = useAuth()
             >mochinow.com</span
           >
         </div>
+        <!-- One image per theme; the hidden one isn't downloaded (lazy). -->
         <img
           src="/screens/study-desktop.jpg"
           width="2560"
           height="1600"
-          alt="Studying in a web browser: the card asks for “Please” in Spanish, with four answers to choose from."
-          class="block h-auto w-full"
+          alt="Studying in a web browser: the card asks for “Water” in Spanish, with four answers to choose from."
+          class="block h-auto w-full dark:hidden"
+          loading="lazy"
+          decoding="async"
+        />
+        <img
+          src="/screens/study-desktop-dark.jpg"
+          width="2560"
+          height="1600"
+          alt="Studying in a web browser: the card asks for “Water” in Spanish, with four answers to choose from."
+          class="hidden h-auto w-full dark:block"
           loading="lazy"
           decoding="async"
         />
@@ -75,12 +85,22 @@ const { state } = useAuth()
       <figure
         class="absolute -right-1 -bottom-10 w-[27%] max-w-[15rem] rounded-[1.4rem] border-4 sm:right-0 sm:rounded-[2rem] sm:border-[6px] border-stone-900 bg-stone-900 shadow-2xl sm:w-[24%] dark:border-stone-700"
       >
+        <!-- One image per theme; the hidden one isn't downloaded (lazy). -->
         <img
           src="/screens/study-phone.jpg"
           width="780"
           height="1688"
           alt="The same study screen on a phone, asking for “The dog”."
-          class="block h-auto w-full rounded-[1.1rem] sm:rounded-[1.6rem]"
+          class="block h-auto w-full rounded-[1.1rem] sm:rounded-[1.6rem] dark:hidden"
+          loading="lazy"
+          decoding="async"
+        />
+        <img
+          src="/screens/study-phone-dark.jpg"
+          width="780"
+          height="1688"
+          alt="The same study screen on a phone, asking for “The dog”."
+          class="h-auto w-full rounded-[1.1rem] sm:rounded-[1.6rem] hidden dark:block"
           loading="lazy"
           decoding="async"
         />
