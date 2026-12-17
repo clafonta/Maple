@@ -27,7 +27,7 @@ from typing import Any
 
 from boto3.dynamodb.conditions import Key
 
-from mochi_api import cloze, decks
+from mochi_api import cloze, decks, workspaces
 from mochi_api.accounts import now_iso
 from mochi_api.errors import ApiError
 
@@ -370,6 +370,29 @@ def _delete_reviews(owner_id: str, log_prefix: str) -> None:
     with reviews_table().batch_writer() as batch:
         for log in logs:
             batch.delete_item(Key={"ownerId": owner_id, "logKey": log["logKey"]})
+
+
+def _delete_prefix(tbl, owner_id: str, key_name: str, key_prefix: str) -> int:
+    """Delete every item of the owner's whose key starts with key_prefix."""
+    items = _query_prefix(tbl, owner_id, key_name, key_prefix)
+    with tbl.batch_writer() as batch:
+        for item in items:
+            batch.delete_item(Key={"ownerId": owner_id, key_name: item[key_name]})
+    return len(items)
+
+
+def delete_workspace(owner_id: str, workspace_id: str) -> dict[str, int]:
+    """Delete a workspace and everything in it: decks, notes, cards and old review history.
+    Contents go first and the workspace last, so if this stops partway the workspace is still
+    listed and deleting it again finishes the job. Returns how many decks and cards went."""
+    workspaces.get_workspace(owner_id, workspace_id)
+    ws_prefix = f"{workspace_id}#"
+    cards = _delete_prefix(cards_table(), owner_id, "cardKey", ws_prefix)
+    _delete_prefix(notes_table(), owner_id, "noteKey", ws_prefix)
+    _delete_prefix(reviews_table(), owner_id, "logKey", ws_prefix)
+    deck_count = _delete_prefix(decks.table(), owner_id, "deckKey", ws_prefix)
+    workspaces.table().delete_item(Key={"ownerId": owner_id, "workspaceId": workspace_id})
+    return {"decks": deck_count, "cards": cards}
 
 
 # ------------------------------------------------------------------ import

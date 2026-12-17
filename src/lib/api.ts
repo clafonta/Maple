@@ -165,6 +165,15 @@ export function renameWorkspace(
   )
 }
 
+/** Delete a workspace and everything in it. */
+export function deleteWorkspace(accessToken: string, id: string, fetchImpl: typeof fetch = fetch) {
+  return request<{ status: 'deleted'; decks: number; cards: number }>(
+    `/workspaces/${encodeURIComponent(id)}`,
+    { method: 'DELETE', headers: bearer(accessToken) },
+    fetchImpl,
+  )
+}
+
 export interface Deck {
   id: string
   workspaceId: string

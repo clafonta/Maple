@@ -147,6 +147,14 @@ Resources:
             Method: PATCH
             Auth:
               Authorizer: CognitoJwt
+        DeleteWorkspace:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /workspaces/{workspaceId}
+            Method: DELETE
+            Auth:
+              Authorizer: CognitoJwt
         ListDecks:
           Type: HttpApi
           Properties:

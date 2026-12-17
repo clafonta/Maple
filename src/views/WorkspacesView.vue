@@ -6,6 +6,12 @@ import { createWorkspace, errorMessage, listWorkspaces, type Workspace } from '@
 import { authed } from '@/lib/auth'
 
 const router = useRouter()
+/** Set when arriving from deleting a workspace: its name, shown once. */
+const deletedName = ref<string>(
+  typeof history.state?.deleted === 'string' ? history.state.deleted : '',
+)
+// Shown once: a reload shouldn't bring it back.
+if (deletedName.value) history.replaceState({ ...history.state, deleted: undefined }, '')
 
 const workspaces = ref<Workspace[]>([])
 const loading = ref(true)
@@ -96,6 +102,22 @@ const primary =
         <Plus class="size-5" aria-hidden="true" /> New workspace
       </button>
     </div>
+
+    <p
+      v-if="deletedName"
+      class="mt-6 flex items-center justify-between gap-3 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:bg-emerald-400/10 dark:text-emerald-200"
+      role="status"
+    >
+      Deleted “{{ deletedName }}”.
+      <button
+        type="button"
+        class="rounded-lg p-1 hover:bg-emerald-100 dark:hover:bg-emerald-400/10"
+        aria-label="Dismiss"
+        @click="deletedName = ''"
+      >
+        <X class="size-4" aria-hidden="true" />
+      </button>
+    </p>
 
     <div v-if="loading" class="mt-16 flex justify-center">
       <LoaderCircle class="size-6 animate-spin text-butter-600" aria-label="Loading" />

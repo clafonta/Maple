@@ -583,3 +583,43 @@ def test_starter_cards_are_all_valid():
         for _deck, _description, cards in ws_decks:
             assert all(front.strip() and back.strip() for front, back in cards)
             assert len({front for front, _ in cards}) == len(cards)
+
+
+# ------------------------------------------------------------------ deleting a workspace
+
+
+def test_delete_workspace_removes_everything_in_it_and_nothing_else(deck):
+    base, ws, d = deck
+    note = add(base, style="basic_reversed")
+    add(base, "comer", "to eat")
+    second = call("POST", f"/workspaces/{ws}/decks", {"name": "Second"})[1]["deck"]["id"]
+    add(f"/workspaces/{ws}/decks/{second}", "uno", "one")
+    key = notes.card_key(ws, d, note["id"], 0)
+    notes.reviews_table().put_item(
+        Item={"ownerId": "user-1", "logKey": f"{key}#2026-12-01T00:00:00.000000+00:00"}
+    )
+    # Another workspace, and another user's, stay untouched.
+    other = call("POST", "/workspaces", {"name": "Other"})[1]["workspace"]["id"]
+    od = call("POST", f"/workspaces/{other}/decks", {"name": "Kept"})[1]["deck"]["id"]
+    add(f"/workspaces/{other}/decks/{od}", "dos", "two")
+    theirs = call("POST", "/workspaces", {"name": "Theirs"}, sub="user-2")[1]["workspace"]["id"]
+
+    assert call("DELETE", f"/workspaces/{ws}", sub="user-2")[0] == 404
+    assert call("DELETE", f"/workspaces/{ws}") == (
+        200,
+        {"status": "deleted", "decks": 2, "cards": 4},
+    )
+    assert call("GET", f"/workspaces/{ws}")[0] == 404
+    assert call("GET", f"{base}/notes")[0] == 404
+    assert call("DELETE", f"/workspaces/{ws}")[0] == 404
+
+    def keys(table, name):
+        rows = boto3.resource("dynamodb").Table(table).scan()["Items"]
+        return [r[name] for r in rows]
+
+    assert all(not k.startswith(ws) for k in keys("cards", "cardKey"))
+    assert all(not k.startswith(ws) for k in keys("notes", "noteKey"))
+    assert keys("reviews", "logKey") == []
+    assert len(keys("cards", "cardKey")) == 1  # the other workspace's card
+    assert [w["name"] for w in call("GET", "/workspaces")[1]["workspaces"]] == ["Other"]
+    assert call("GET", f"/workspaces/{theirs}", sub="user-2")[0] == 200

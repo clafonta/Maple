@@ -155,6 +155,11 @@ def rename_workspace(event: Event, workspace_id: str) -> Response:
     return json_response(200, {"workspace": workspaces.rename_workspace(owner, workspace_id, name)})
 
 
+def delete_workspace(event: Event, workspace_id: str) -> Response:
+    deleted = notes.delete_workspace(user_id(event), workspace_id)
+    return json_response(200, {"status": "deleted", **deleted})
+
+
 def list_decks(event: Event, workspace_id: str) -> Response:
     return json_response(200, {"decks": decks.list_decks(user_id(event), workspace_id)})
 
@@ -238,6 +243,7 @@ ROUTES: dict[tuple[str, str], Route] = {
 PATTERN_ROUTES: list[tuple[str, re.Pattern[str], Callable[..., Response]]] = [
     ("GET", re.compile(r"^/workspaces/(?P<workspace_id>[^/]+)$"), get_workspace),
     ("PATCH", re.compile(r"^/workspaces/(?P<workspace_id>[^/]+)$"), rename_workspace),
+    ("DELETE", re.compile(r"^/workspaces/(?P<workspace_id>[^/]+)$"), delete_workspace),
     ("GET", re.compile(r"^/workspaces/(?P<workspace_id>[^/]+)/decks$"), list_decks),
     ("POST", re.compile(r"^/workspaces/(?P<workspace_id>[^/]+)/decks$"), create_deck),
     (

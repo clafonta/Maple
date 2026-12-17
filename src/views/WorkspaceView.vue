@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
-import { ChevronLeft, Download, LoaderCircle, Pencil } from '@lucide/vue'
+import { RouterLink, useRouter } from 'vue-router'
+import { ChevronLeft, Download, LoaderCircle, Pencil, Trash2 } from '@lucide/vue'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import OverflowMenu, { type MenuItem } from '@/components/OverflowMenu.vue'
 import WorkspaceDecks from '@/components/WorkspaceDecks.vue'
 import {
   ApiError,
+  deleteWorkspace,
   errorMessage,
   getWorkspace,
   renameWorkspace,
@@ -27,10 +29,11 @@ const saving = ref(false)
 const renameError = ref('')
 const nameField = ref<HTMLInputElement>()
 
-/** Less frequent workspace actions, behind the ⋮ button: Export all, once a deck has cards. */
+/** Less frequent workspace actions, behind the ⋮ button. Export all once a deck has cards. */
 const decks = ref<Deck[]>([])
-const moreActions = computed<MenuItem[]>(() =>
-  decks.value.some((d) => d.cardCount > 0)
+const cardTotal = computed(() => decks.value.reduce((sum, d) => sum + d.cardCount, 0))
+const moreActions = computed<MenuItem[]>(() => [
+  ...(cardTotal.value > 0
     ? [
         {
           label: 'Export all',
@@ -38,8 +41,39 @@ const moreActions = computed<MenuItem[]>(() =>
           icon: Download,
         },
       ]
-    : [],
-)
+    : []),
+  { label: 'Delete workspace', onSelect: askDelete, icon: Trash2, danger: true },
+])
+
+// ------------------------------------------------------------------ delete
+// Asked in a dialog that says what goes with it, since it can't be undone.
+
+const router = useRouter()
+const confirmingDelete = ref(false)
+const deleting = ref(false)
+const deleteError = ref('')
+
+function askDelete() {
+  deleteError.value = ''
+  confirmingDelete.value = true
+}
+
+async function confirmDelete() {
+  if (!workspace.value) return
+  const name = workspace.value.name
+  deleting.value = true
+  deleteError.value = ''
+  try {
+    await authed((t) => deleteWorkspace(t, props.id))
+    confirmingDelete.value = false
+    // The list shows "Deleted …" once.
+    await router.push({ name: 'workspaces', state: { deleted: name } })
+  } catch (err) {
+    deleteError.value = errorMessage(err)
+  } finally {
+    deleting.value = false
+  }
+}
 
 async function load(id: string) {
   loading.value = true
@@ -177,7 +211,6 @@ watch(() => props.id, load, { immediate: true })
             <Pencil class="size-4" aria-hidden="true" />
           </button>
           <OverflowMenu
-            v-if="moreActions.length"
             class="ml-auto shrink-0"
             :items="moreActions"
             label="More workspace actions"
@@ -186,6 +219,39 @@ watch(() => props.id, load, { immediate: true })
       </div>
 
       <WorkspaceDecks :workspace-id="workspace.id" @loaded="decks = $event" />
+
+      <ConfirmDialog
+        :open="confirmingDelete"
+        :title="`Delete ${workspace.name}?`"
+        confirm-label="Delete workspace"
+        busy-label="Deleting"
+        :icon="Trash2"
+        :busy="deleting"
+        :error="deleteError"
+        @confirm="confirmDelete"
+        @cancel="confirmingDelete = false"
+      >
+        <p>The workspace goes, and everything in it:</p>
+        <ul class="mt-3 space-y-1 rounded-xl bg-stone-50 px-4 py-3 dark:bg-stone-800/60">
+          <li>
+            <strong class="font-semibold text-stone-900 dark:text-stone-100">{{
+              decks.length
+            }}</strong>
+            {{ decks.length === 1 ? 'deck' : 'decks' }}
+          </li>
+          <li>
+            <strong class="font-semibold text-stone-900 dark:text-stone-100">{{
+              cardTotal
+            }}</strong>
+            {{ cardTotal === 1 ? 'card' : 'cards' }} and their progress
+          </li>
+        </ul>
+        <p class="mt-3">
+          This can't be undone.<template v-if="cardTotal">
+            To keep a copy, use Export all first.</template
+          >
+        </p>
+      </ConfirmDialog>
     </template>
   </div>
 </template>
