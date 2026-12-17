@@ -18,6 +18,7 @@ import {
   type Workspace,
 } from '@/lib/api'
 import { authed } from '@/lib/auth'
+import { useToast } from '@/lib/toast'
 import { needsWorkCount } from '@/lib/study'
 
 const props = defineProps<{ id: string; deckId: string }>()
@@ -47,13 +48,12 @@ const missTotal = computed(() =>
 const confirmingReset = ref(false)
 const resetting = ref(false)
 const resetError = ref('')
-const resetDone = ref(false)
+const toast = useToast()
 /** Bumped after a reset, so the card list reloads without its needs-work marks. */
 const resetCount = ref(0)
 
 function askReset() {
   resetError.value = ''
-  resetDone.value = false
   confirmingReset.value = true
 }
 
@@ -63,7 +63,7 @@ async function confirmReset() {
   try {
     await authed((t) => resetDeck(t, props.id, props.deckId))
     confirmingReset.value = false
-    resetDone.value = true
+    toast.success('Progress reset. Every card in this deck starts fresh.')
     resetCount.value += 1
   } catch (err) {
     resetError.value = errorMessage(err)
@@ -209,14 +209,6 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
           {{ deck.description }}
         </p>
       </div>
-
-      <p
-        v-if="resetDone"
-        class="mt-4 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:bg-emerald-400/10 dark:text-emerald-200"
-        role="status"
-      >
-        Progress reset. Every card in this deck starts fresh.
-      </p>
 
       <DeckNotes :key="resetCount" :workspace-id="id" :deck-id="deckId" @loaded="notes = $event" />
 

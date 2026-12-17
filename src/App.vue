@@ -3,6 +3,7 @@ import { watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { LayoutGrid } from '@lucide/vue'
 import ThemeToggle from '@/components/ThemeToggle.vue'
+import ToastHost from '@/components/ToastHost.vue'
 import { useAuth } from '@/lib/auth'
 
 const { state } = useAuth()
@@ -62,4 +63,6 @@ watch(
       </div>
     </footer>
   </div>
+  <!-- Toasts, on every page (Study included) -->
+  <ToastHost />
 </template>
