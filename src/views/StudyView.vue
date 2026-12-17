@@ -593,7 +593,7 @@ watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
           leave-active-class="transition duration-200 ease-in motion-reduce:transition-none"
           leave-to-class="-translate-y-4 scale-95 opacity-0"
         >
-          <div :key="card.id" class="h-full max-h-[34rem] min-h-64">
+          <div :key="card.id" class="h-4/5 max-h-[27.2rem] min-h-[12.8rem]">
             <FlashCard
               :flipped="flipped"
               :tappable="cardTappable"
