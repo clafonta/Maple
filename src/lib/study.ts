@@ -5,15 +5,25 @@
 // Cards answered right several times in a row sit some rounds out (skipKnown), so the time
 // goes to the cards that are missed.
 
-import type { Note, StudyCard } from './api'
+import type { Note, Repetition, StudyCard } from './api'
 import { cardFaces, CLOZE } from './cards'
 
 export const CHOICES = 4
-/** "Again" puts the card back this many cards later (or last, if fewer are left). */
-export const AGAIN_GAP = 3
 
-/** Right answers in a row before a card starts sitting some rounds out. */
-export const KNOWN_STREAK = 3
+/**
+ * How cards come back, unless the workspace's Repetition page says otherwise:
+ *   againGap     "Again" puts the card back this many cards later (or last, if fewer are left)
+ *   knownStreak  right answers in a row before a card starts sitting some rounds out
+ *   knownRarest  a known card still shows at least 1 round in this many (1 = every round)
+ */
+export const DEFAULT_REPETITION: Repetition = { againGap: 3, knownStreak: 3, knownRarest: 5 }
+/** The range of each setting, as the API checks it. */
+export const REPETITION_RANGES: Record<keyof Repetition, [number, number]> = {
+  againGap: [1, 10],
+  knownStreak: [2, 10],
+  knownRarest: [1, 10],
+}
+
 /** A round shows at least this many cards (or the whole deck, if smaller). */
 export const MIN_ROUND = 5
 
@@ -101,10 +111,14 @@ export function needsWorkCount(notes: Note[]): number {
 }
 
 /** The queue after rating its first card: Again puts it back a few cards later. */
-export function requeue(queue: StudyCard[], again: boolean): StudyCard[] {
+export function requeue(
+  queue: StudyCard[],
+  again: boolean,
+  gap = DEFAULT_REPETITION.againGap,
+): StudyCard[] {
   const [current, ...rest] = queue
   if (!current || !again) return rest
-  const at = Math.min(AGAIN_GAP, rest.length)
+  const at = Math.min(gap, rest.length)
   return [...rest.slice(0, at), current, ...rest.slice(at)]
 }
 
@@ -115,13 +129,14 @@ export function startWith(queue: StudyCard[], cardId: string | undefined): Study
 }
 
 /**
- * The chance a card is shown in a round: always, until KNOWN_STREAK right answers in a row;
- * then 1 in 2, 1 in 3, 1 in 4, and at most 1 in 5 rounds for the longest streaks. A miss sets
- * the streak back to 0, so the card is shown every round again.
+ * The chance a card is shown in a round: always, until knownStreak right answers in a row;
+ * then 1 in 2, 1 in 3, 1 in 4 ... down to 1 in knownRarest rounds for the longest streaks
+ * (with the defaults: from 3 in a row, at most 1 in 5). A miss sets the streak back to 0, so
+ * the card is shown every round again.
  */
-export function showChance(streak: number): number {
-  if (streak < KNOWN_STREAK) return 1
-  return 1 / Math.min(streak - KNOWN_STREAK + 2, 5)
+export function showChance(streak: number, rep: Repetition = DEFAULT_REPETITION): number {
+  if (streak < rep.knownStreak) return 1
+  return 1 / Math.max(1, Math.min(streak - rep.knownStreak + 2, rep.knownRarest))
 }
 
 /**
@@ -132,10 +147,11 @@ export function showChance(streak: number): number {
 export function skipKnown(
   queue: StudyCard[],
   rng: Rng = Math.random,
+  rep: Repetition = DEFAULT_REPETITION,
 ): { round: StudyCard[]; skipped: StudyCard[] } {
   const round: StudyCard[] = []
   let skipped: StudyCard[] = []
-  for (const card of queue) (rng() < showChance(card.streak) ? round : skipped).push(card)
+  for (const card of queue) (rng() < showChance(card.streak, rep) ? round : skipped).push(card)
   const short = Math.min(MIN_ROUND, queue.length) - round.length
   if (short > 0) {
     const back = shuffle(skipped, rng)

@@ -43,6 +43,13 @@ const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
+      path: '/workspaces/:id/repetition',
+      name: 'workspace-repetition',
+      component: () => import('@/views/RepetitionView.vue'),
+      props: true,
+      meta: { requiresAuth: true },
+    },
+    {
       path: '/workspaces/:id/export',
       name: 'workspace-export',
       component: () => import('@/views/ExportView.vue'),

@@ -22,16 +22,18 @@ import {
   answerCard,
   errorMessage,
   getDeck,
+  getWorkspace,
   gradeAnswer,
   listNotes,
   type Deck,
   type Note,
+  type Repetition,
   type StudyCard,
 } from '@/lib/api'
 import { authed } from '@/lib/auth'
 import { checkAnswer, diffAnswer, normalize, type DiffPart } from '@/lib/answer'
 import { cardFaces, type TextPart } from '@/lib/cards'
-import { requeue, skipKnown, studyDeck } from '@/lib/study'
+import { DEFAULT_REPETITION, requeue, skipKnown, studyDeck } from '@/lib/study'
 
 const props = defineProps<{ id: string; deckId: string; weak?: boolean }>()
 const route = useRoute()
@@ -197,6 +199,9 @@ function setMode(m: Mode) {
   void focusForCard()
 }
 
+/** How cards come back in this workspace (its Repetition page). */
+const repetition = ref<Repetition>(DEFAULT_REPETITION)
+
 /** Load the deck and its cards, and start a round. */
 async function load() {
   const first = typeof route.query.first === 'string' ? route.query.first : undefined
@@ -205,10 +210,13 @@ async function load() {
   error.value = ''
   try {
     await saves // so a new round sees the last round's answers
-    const [d, n] = await Promise.all([
+    const [d, n, w] = await Promise.all([
       authed((t) => getDeck(t, props.id, props.deckId)),
       authed((t) => listNotes(t, props.id, props.deckId)),
+      // The workspace's Repetition settings; the defaults if it can't be read.
+      authed((t) => getWorkspace(t, props.id)).catch(() => null),
     ])
+    repetition.value = w?.workspace.repetition ?? DEFAULT_REPETITION
     deck.value = d.deck
     notes.value = n.notes
     startRound(first)
@@ -233,7 +241,9 @@ function startRound(first?: string) {
   const lead = first ? all.find((c) => c.id === first) : undefined
   const rest = all.filter((c) => c !== lead)
   const pick =
-    props.weak || everyCard.value ? { round: rest, skipped: [] } : skipKnown(rest, Math.random)
+    props.weak || everyCard.value
+      ? { round: rest, skipped: [] }
+      : skipKnown(rest, Math.random, repetition.value)
   everyCard.value = false
   queue.value = lead ? [lead, ...pick.round] : pick.round
   skippedCount.value = pick.skipped.length
@@ -377,7 +387,7 @@ function answer(again: boolean) {
   needsWork.value = new Map(needsWork.value).set(c.id, again)
   streaks.set(c.id, again ? 0 : streakBefore + 1)
   saveAnswer(c.id, { again })
-  queue.value = requeue(queue.value, again)
+  queue.value = requeue(queue.value, again, repetition.value.againGap)
   if (!again) doneCount.value += 1
   canUndo.value = true
   showNext()

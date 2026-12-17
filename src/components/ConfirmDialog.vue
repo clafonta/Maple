@@ -14,8 +14,10 @@ const props = withDefaults(
     icon?: Component
     busy?: boolean
     error?: string
+    /** danger (red) for things that can't be undone, like deleting; primary (yellow) otherwise. */
+    tone?: 'danger' | 'primary'
   }>(),
-  { busyLabel: 'Working', icon: undefined, error: '' },
+  { busyLabel: 'Working', icon: undefined, error: '', tone: 'danger' },
 )
 const emit = defineEmits<{ confirm: []; cancel: [] }>()
 
@@ -64,7 +66,12 @@ function onClick(e: MouseEvent) {
     <div v-if="open" class="p-6">
       <span
         v-if="icon"
-        class="mb-4 flex size-12 items-center justify-center rounded-2xl bg-rose-50 text-rose-600 dark:bg-rose-400/10 dark:text-rose-300"
+        class="mb-4 flex size-12 items-center justify-center rounded-2xl"
+        :class="
+          props.tone === 'danger'
+            ? 'bg-rose-50 text-rose-600 dark:bg-rose-400/10 dark:text-rose-300'
+            : 'bg-butter-100 text-butter-700 dark:bg-butter-400/10 dark:text-butter-300'
+        "
       >
         <component :is="icon" class="size-6" aria-hidden="true" />
       </span>
@@ -92,7 +99,12 @@ function onClick(e: MouseEvent) {
         <button
           type="button"
           :disabled="busy"
-          class="inline-flex items-center justify-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 font-semibold text-white shadow-sm hover:bg-rose-500 disabled:opacity-70 dark:bg-rose-500 dark:hover:bg-rose-400"
+          class="inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 font-semibold shadow-sm disabled:opacity-70"
+          :class="
+            props.tone === 'danger'
+              ? 'bg-rose-600 text-white hover:bg-rose-500 dark:bg-rose-500 dark:hover:bg-rose-400'
+              : 'bg-butter-400 text-butter-950 hover:bg-butter-300 dark:bg-butter-300 dark:hover:bg-butter-200'
+          "
           @click="emit('confirm')"
         >
           <LoaderCircle v-if="busy" class="size-5 animate-spin" aria-hidden="true" />

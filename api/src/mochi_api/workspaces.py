@@ -48,10 +48,71 @@ def valid_id(workspace_id: str) -> str:
     return workspace_id
 
 
+# ------------------------------------------------------------------ repetition
+# How Study brings cards back, per workspace (the browser applies them; see src/lib/study.ts):
+#   againGap     "Again" puts a card back this many cards later
+#   knownStreak  right answers in a row before a card counts as known
+#   knownRarest  a known card still shows at least 1 round in this many (1 = every round)
+REPETITION_DEFAULTS = {"againGap": 3, "knownStreak": 3, "knownRarest": 5}
+REPETITION_RANGES = {"againGap": (1, 10), "knownStreak": (2, 10), "knownRarest": (1, 10)}
+
+
+def repetition(item: dict[str, Any]) -> dict[str, int]:
+    """The workspace's settings, with the defaults for any it hasn't saved."""
+    saved = item.get("repetition") or {}
+    return {k: int(saved.get(k, d)) for k, d in REPETITION_DEFAULTS.items()}
+
+
+def clean_repetition(body: Any) -> dict[str, int]:
+    """All three settings, whole numbers within their ranges."""
+    if not isinstance(body, dict):
+        raise ApiError("invalid_repetition", 400)
+    out: dict[str, int] = {}
+    for k, (low, high) in REPETITION_RANGES.items():
+        v = body.get(k)
+        if isinstance(v, bool) or not isinstance(v, int) or not low <= v <= high:
+            raise ApiError("invalid_repetition", 400, f"{k} must be a whole number {low}-{high}")
+        out[k] = v
+    return out
+
+
+def set_repetition(
+    owner_id: str, workspace_id: str, body: Any, tbl=None
+) -> tuple[dict[str, Any], int]:
+    """Save the settings for this workspace or, with "everyWorkspace": true, for all of the
+    owner's workspaces. Returns this workspace and how many were updated."""
+    tbl = tbl or table()
+    settings = clean_repetition(body)
+    get_workspace(owner_id, workspace_id, tbl)  # 404 for someone else's or a missing one
+    every = isinstance(body, dict) and body.get("everyWorkspace") is True
+    ids = [i["workspaceId"] for i in _all(owner_id, tbl)] if every else [workspace_id]
+    now = now_iso()
+    updated: dict[str, Any] = {}
+    for ws in ids:
+        try:
+            res = tbl.update_item(
+                Key={"ownerId": owner_id, "workspaceId": ws},
+                UpdateExpression="SET repetition = :r, updatedAt = :now",
+                ConditionExpression="attribute_exists(workspaceId)",
+                ExpressionAttributeValues={":r": settings, ":now": now},
+                ReturnValues="ALL_NEW",
+            )
+        except ClientError as err:
+            # Deleted meanwhile (another tab): skip it, unless it's the one asked for.
+            if err.response["Error"]["Code"] == "ConditionalCheckFailedException":
+                if ws == workspace_id:
+                    raise ApiError("workspace_not_found", 404) from err
+                continue
+            raise
+        updated[ws] = res["Attributes"]
+    return public(updated[workspace_id]), len(updated)
+
+
 def public(item: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": item["workspaceId"],
         "name": item["name"],
+        "repetition": repetition(item),
         "createdAt": item["createdAt"],
         "updatedAt": item.get("updatedAt", item["createdAt"]),
     }

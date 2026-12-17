@@ -147,6 +147,14 @@ Resources:
             Method: PATCH
             Auth:
               Authorizer: CognitoJwt
+        SetRepetition:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /workspaces/{workspaceId}/repetition
+            Method: PUT
+            Auth:
+              Authorizer: CognitoJwt
         DeleteWorkspace:
           Type: HttpApi
           Properties:

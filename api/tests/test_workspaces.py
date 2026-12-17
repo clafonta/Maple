@@ -28,7 +28,10 @@ class FakeWorkspaces:
         item = self.items.get((Key["ownerId"], Key["workspaceId"]))
         if item is None:
             raise ClientError({"Error": {"Code": "ConditionalCheckFailedException"}}, "UpdateItem")
-        item["name"] = ExpressionAttributeValues[":name"]
+        if ":name" in ExpressionAttributeValues:
+            item["name"] = ExpressionAttributeValues[":name"]
+        if ":r" in ExpressionAttributeValues:
+            item["repetition"] = dict(ExpressionAttributeValues[":r"])
         item["updatedAt"] = ExpressionAttributeValues[":now"]
         return {"Attributes": dict(item)}
 
@@ -107,3 +110,55 @@ def test_bad_name_and_unknown_ids(tbl):
 
 def test_needs_a_signed_in_user(tbl):
     assert request("GET", "/workspaces", sub=None) == (401, {"error": "unauthorized"})
+
+
+DEFAULTS = {"againGap": 3, "knownStreak": 3, "knownRarest": 5}
+
+
+def test_repetition_defaults_then_saved_for_one_workspace(tbl):
+    a = request("POST", "/workspaces", {"name": "Spanish"})[1]["workspace"]
+    b = request("POST", "/workspaces", {"name": "Biology"})[1]["workspace"]
+    assert a["repetition"] == DEFAULTS
+    settings = {"againGap": 5, "knownStreak": 4, "knownRarest": 1}
+    status, body = request("PUT", f"/workspaces/{a['id']}/repetition", settings)
+    assert status == 200 and body["updated"] == 1
+    assert body["workspace"]["repetition"] == settings
+    assert request("GET", f"/workspaces/{a['id']}")[1]["workspace"]["repetition"] == settings
+    assert request("GET", f"/workspaces/{b['id']}")[1]["workspace"]["repetition"] == DEFAULTS
+
+
+def test_repetition_for_every_workspace_only_touches_the_owners(tbl):
+    a = request("POST", "/workspaces", {"name": "Spanish"})[1]["workspace"]
+    b = request("POST", "/workspaces", {"name": "Biology"})[1]["workspace"]
+    other = request("POST", "/workspaces", {"name": "Theirs"}, sub="user-2")[1]["workspace"]
+    settings = {"againGap": 1, "knownStreak": 10, "knownRarest": 10, "everyWorkspace": True}
+    status, body = request("PUT", f"/workspaces/{a['id']}/repetition", settings)
+    assert status == 200 and body["updated"] == 2
+    want = {"againGap": 1, "knownStreak": 10, "knownRarest": 10}
+    assert request("GET", f"/workspaces/{b['id']}")[1]["workspace"]["repetition"] == want
+    theirs = request("GET", f"/workspaces/{other['id']}", sub="user-2")[1]["workspace"]
+    assert theirs["repetition"] == DEFAULTS
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"againGap": 0, "knownStreak": 3, "knownRarest": 5},
+        {"againGap": 3, "knownStreak": 1, "knownRarest": 5},
+        {"againGap": 3, "knownStreak": 3, "knownRarest": 11},
+        {"againGap": 3.5, "knownStreak": 3, "knownRarest": 5},
+        {"againGap": True, "knownStreak": 3, "knownRarest": 5},
+        {"againGap": 3, "knownStreak": 3},
+    ],
+)
+def test_repetition_rejects_bad_values(tbl, body):
+    ws = request("POST", "/workspaces", {"name": "Spanish"})[1]["workspace"]
+    status, err = request("PUT", f"/workspaces/{ws['id']}/repetition", body)
+    assert status == 400 and err["error"] == "invalid_repetition"
+
+
+def test_repetition_needs_an_existing_own_workspace(tbl):
+    ws = request("POST", "/workspaces", {"name": "Spanish"})[1]["workspace"]
+    body = dict(DEFAULTS)
+    assert request("PUT", f"/workspaces/{ws['id']}/repetition", body, sub="user-2")[0] == 404
+    assert request("PUT", f"/workspaces/{'0' * 32}/repetition", body)[0] == 404

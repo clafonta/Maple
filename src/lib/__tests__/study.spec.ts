@@ -162,8 +162,8 @@ describe('skipping well-known cards', () => {
     ).map((c, i) => ({ ...c, streak: streaks[i]! }))
 
   it('shows a card every round until 3 right in a row, then less and less often', () => {
-    expect([0, 1, 2].map(showChance)).toEqual([1, 1, 1])
-    expect([3, 4, 5, 6, 50].map(showChance)).toEqual([1 / 2, 1 / 3, 1 / 4, 1 / 5, 1 / 5])
+    expect([0, 1, 2].map((s) => showChance(s))).toEqual([1, 1, 1])
+    expect([3, 4, 5, 6, 50].map((s) => showChance(s))).toEqual([1 / 2, 1 / 3, 1 / 4, 1 / 5, 1 / 5])
   })
 
   it('leaves out known cards that lose the draw, keeping the order', () => {
@@ -184,5 +184,29 @@ describe('skipping well-known cards', () => {
     expect(skipped.map((c) => c.streak).sort()).toEqual([8, 9])
     // A deck smaller than MIN_ROUND is always shown whole.
     expect(skipKnown(withStreaks([9, 9]), () => 0.99).round).toHaveLength(2)
+  })
+})
+
+describe('repetition settings', () => {
+  const q = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({ id }) as unknown as StudyCard)
+  const ids = (cards: StudyCard[]) => cards.map((c) => c.id).join('')
+
+  it('requeue uses the gap', () => {
+    expect(ids(requeue(q, true, 1))).toBe('bacdef')
+    expect(ids(requeue(q, true, 5))).toBe('bcdefa')
+  })
+
+  it('showChance follows the streak and the rarest setting', () => {
+    const rep = { againGap: 3, knownStreak: 2, knownRarest: 3 }
+    expect([0, 1, 2, 3, 4, 9].map((s) => showChance(s, rep))).toEqual([
+      1,
+      1,
+      1 / 2,
+      1 / 3,
+      1 / 3,
+      1 / 3,
+    ])
+    // Rarest 1: known cards still show every round.
+    expect(showChance(50, { ...rep, knownRarest: 1 })).toBe(1)
   })
 })

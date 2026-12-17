@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { ChevronLeft, Download, LoaderCircle, Pencil, Trash2 } from '@lucide/vue'
+import { ChevronLeft, Download, LoaderCircle, Pencil, Repeat, Trash2 } from '@lucide/vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import OverflowMenu, { type MenuItem } from '@/components/OverflowMenu.vue'
 import WorkspaceDecks from '@/components/WorkspaceDecks.vue'
@@ -34,6 +34,11 @@ const nameField = ref<HTMLInputElement>()
 const decks = ref<Deck[]>([])
 const cardTotal = computed(() => decks.value.reduce((sum, d) => sum + d.cardCount, 0))
 const moreActions = computed<MenuItem[]>(() => [
+  {
+    label: 'Repetition',
+    to: { name: 'workspace-repetition', params: { id: props.id } },
+    icon: Repeat,
+  },
   ...(cardTotal.value > 0
     ? [
         {

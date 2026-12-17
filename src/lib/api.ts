@@ -108,9 +108,20 @@ export function getMe(accessToken: string, fetchImpl: typeof fetch = fetch) {
   return request<{ account: Account }>('/me', { headers: bearer(accessToken) }, fetchImpl)
 }
 
+/** How Study brings cards back in this workspace (the Repetition page). */
+export interface Repetition {
+  /** "Again" puts a card back this many cards later (1-10). */
+  againGap: number
+  /** Right answers in a row before a card counts as known (2-10). */
+  knownStreak: number
+  /** A known card still shows at least 1 round in this many (1-10; 1 = every round). */
+  knownRarest: number
+}
+
 export interface Workspace {
   id: string
   name: string
+  repetition: Repetition
   createdAt: string
   updatedAt: string
 }
@@ -161,6 +172,21 @@ export function renameWorkspace(
       headers: { 'Content-Type': 'application/json', ...bearer(accessToken) },
       body: JSON.stringify({ name }),
     },
+    fetchImpl,
+  )
+}
+
+/** Save a workspace's repetition settings, or with everyWorkspace, every workspace's. */
+export function setRepetition(
+  accessToken: string,
+  id: string,
+  repetition: Repetition,
+  everyWorkspace = false,
+  fetchImpl: typeof fetch = fetch,
+) {
+  return request<{ workspace: Workspace; updated: number }>(
+    `/workspaces/${encodeURIComponent(id)}/repetition`,
+    jsonWithToken(accessToken, 'PUT', { ...repetition, everyWorkspace }),
     fetchImpl,
   )
 }
@@ -430,6 +456,7 @@ export function gradeAnswer(
 }
 
 const MESSAGES: Record<string, string> = {
+  invalid_repetition: 'Those settings are out of range. Reload the page and try again.',
   front_required: 'Write something on the front.',
   cloze_required: 'Add at least one cloze deletion, like {{c1::Paris}}.',
   invalid_cloze: 'Cloze numbers go from c1 to c100.',
