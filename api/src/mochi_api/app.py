@@ -15,7 +15,17 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from mochi_api import __version__, accounts, auth, decks, grading, notes, study, workspaces
+from mochi_api import (
+    __version__,
+    accounts,
+    auth,
+    decks,
+    grading,
+    notes,
+    starter,
+    study,
+    workspaces,
+)
 from mochi_api.errors import ApiError
 from mochi_api.phone import mask_phone, normalize_us_phone
 
@@ -124,7 +134,9 @@ def me(event: Event) -> Response:
 
 
 def list_workspaces(event: Event) -> Response:
-    return json_response(200, {"workspaces": workspaces.list_workspaces(user_id(event))})
+    owner = user_id(event)
+    starter.seed(owner)  # once per account: the ready-made workspaces
+    return json_response(200, {"workspaces": workspaces.list_workspaces(owner)})
 
 
 def create_workspace(event: Event) -> Response:

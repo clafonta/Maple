@@ -1,9 +1,17 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { ChevronLeft, LoaderCircle, Pencil } from '@lucide/vue'
+import { ChevronLeft, Download, LoaderCircle, Pencil } from '@lucide/vue'
+import OverflowMenu, { type MenuItem } from '@/components/OverflowMenu.vue'
 import WorkspaceDecks from '@/components/WorkspaceDecks.vue'
-import { ApiError, errorMessage, getWorkspace, renameWorkspace, type Workspace } from '@/lib/api'
+import {
+  ApiError,
+  errorMessage,
+  getWorkspace,
+  renameWorkspace,
+  type Deck,
+  type Workspace,
+} from '@/lib/api'
 import { authed } from '@/lib/auth'
 
 const props = defineProps<{ id: string }>()
@@ -18,6 +26,20 @@ const draft = ref('')
 const saving = ref(false)
 const renameError = ref('')
 const nameField = ref<HTMLInputElement>()
+
+/** Less frequent workspace actions, behind the ⋮ button: Export all, once a deck has cards. */
+const decks = ref<Deck[]>([])
+const moreActions = computed<MenuItem[]>(() =>
+  decks.value.some((d) => d.cardCount > 0)
+    ? [
+        {
+          label: 'Export all',
+          to: { name: 'workspace-export', params: { id: props.id } },
+          icon: Download,
+        },
+      ]
+    : [],
+)
 
 async function load(id: string) {
   loading.value = true
@@ -154,10 +176,16 @@ watch(() => props.id, load, { immediate: true })
           >
             <Pencil class="size-4" aria-hidden="true" />
           </button>
+          <OverflowMenu
+            v-if="moreActions.length"
+            class="ml-auto shrink-0"
+            :items="moreActions"
+            label="More workspace actions"
+          />
         </div>
       </div>
 
-      <WorkspaceDecks :workspace-id="workspace.id" />
+      <WorkspaceDecks :workspace-id="workspace.id" @loaded="decks = $event" />
     </template>
   </div>
 </template>

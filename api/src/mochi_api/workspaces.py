@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import re
 import uuid
+from datetime import UTC, datetime
 from functools import cache
 from typing import Any
 
@@ -68,9 +69,9 @@ def _all(owner_id: str, tbl) -> list[dict[str, Any]]:
 
 
 def list_workspaces(owner_id: str, tbl=None) -> list[dict[str, Any]]:
-    """The owner's workspaces, oldest first."""
+    """The owner's workspaces, oldest first; addedAt orders those made in the same second."""
     items = _all(owner_id, tbl or table())
-    return [public(i) for i in sorted(items, key=lambda i: i["createdAt"])]
+    return [public(i) for i in sorted(items, key=lambda i: (i["createdAt"], i.get("addedAt", "")))]
 
 
 def create_workspace(owner_id: str, name: Any, tbl=None) -> dict[str, Any]:
@@ -85,6 +86,8 @@ def create_workspace(owner_id: str, name: Any, tbl=None) -> dict[str, Any]:
         "name": name,
         "createdAt": now,
         "updatedAt": now,
+        # Microseconds, so workspaces made in the same second keep their order.
+        "addedAt": datetime.now(UTC).isoformat(timespec="microseconds"),
     }
     tbl.put_item(Item=item, ConditionExpression="attribute_not_exists(workspaceId)")
     return public(item)

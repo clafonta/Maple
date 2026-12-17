@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { ChevronRight, Download, FileStack, Layers, LoaderCircle, Plus } from '@lucide/vue'
+import { ChevronRight, FileStack, Layers, LoaderCircle, Plus } from '@lucide/vue'
 import DeckForm from '@/components/DeckForm.vue'
 import { createDeck, errorMessage, listDecks, type Deck } from '@/lib/api'
 import { authed } from '@/lib/auth'
 
 const props = defineProps<{ workspaceId: string }>()
+/** The decks once loaded or changed, so the workspace page knows whether there's anything to export. */
+const emit = defineEmits<{ loaded: [decks: Deck[]] }>()
 const router = useRouter()
 
 const decks = ref<Deck[]>([])
@@ -23,6 +25,7 @@ async function load(workspaceId: string) {
   creating.value = false
   try {
     decks.value = (await authed((t) => listDecks(t, workspaceId))).decks
+    emit('loaded', decks.value)
   } catch (err) {
     loadError.value = errorMessage(err)
   } finally {
@@ -60,13 +63,6 @@ watch(() => props.workspaceId, load, { immediate: true })
     <div class="flex items-center justify-between gap-4">
       <h2 id="decks-title" class="text-lg font-semibold">Decks</h2>
       <div v-if="!loading && !loadError && !creating && decks.length > 0" class="flex gap-2">
-        <RouterLink
-          v-if="decks.some((d) => d.cardCount > 0)"
-          :to="{ name: 'workspace-export', params: { id: workspaceId } }"
-          class="inline-flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-stone-600 transition hover:bg-butter-100 hover:text-stone-900 dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-100"
-        >
-          <Download class="size-4" aria-hidden="true" /> Export all
-        </RouterLink>
         <button
           type="button"
           class="inline-flex items-center gap-2 rounded-xl bg-butter-400 px-3.5 py-2 text-sm font-semibold text-butter-950 shadow-sm transition hover:bg-butter-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-butter-600 dark:bg-butter-300 dark:hover:bg-butter-200"
@@ -133,8 +129,8 @@ watch(() => props.workspaceId, load, { immediate: true })
         </button>
       </div>
 
-      <ul v-if="decks.length" class="mt-4 grid gap-3 sm:grid-cols-2">
-        <li v-for="deck in decks" :key="deck.id">
+      <ul v-if="decks.length" class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <li v-for="deck in decks" :key="deck.id" class="min-w-0">
           <RouterLink
             :to="{ name: 'deck', params: { id: workspaceId, deckId: deck.id } }"
             class="group flex h-full items-center gap-4 rounded-2xl border border-butter-100 bg-white/70 p-4 transition hover:border-butter-300 hover:bg-white hover:shadow-[0_8px_30px_-12px_rgb(212_155_11/0.35)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-butter-500 dark:border-stone-800 dark:bg-stone-900/60 dark:hover:border-stone-700 dark:hover:bg-stone-900"

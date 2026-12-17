@@ -170,8 +170,11 @@ const primary =
         </p>
       </form>
 
-      <ul v-if="workspaces.length" class="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <li v-for="ws in workspaces" :key="ws.id">
+      <ul
+        v-if="workspaces.length"
+        class="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
+      >
+        <li v-for="ws in workspaces" :key="ws.id" class="min-w-0">
           <RouterLink
             :to="{ name: 'workspace', params: { id: ws.id } }"
             class="group flex h-full items-center gap-4 rounded-2xl border border-butter-100 bg-white/70 p-5 transition hover:border-butter-300 hover:bg-white hover:shadow-[0_8px_30px_-12px_rgb(212_155_11/0.35)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-butter-500 dark:border-stone-800 dark:bg-stone-900/60 dark:hover:border-stone-700 dark:hover:bg-stone-900"

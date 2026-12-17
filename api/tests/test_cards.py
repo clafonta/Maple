@@ -7,7 +7,7 @@ import boto3
 import pytest
 from moto import mock_aws
 
-from mochi_api import app, decks, notes, study, workspaces
+from mochi_api import accounts, app, decks, notes, starter, study, workspaces
 
 
 def _table(ddb, name, sk, gsis=()):
@@ -56,6 +56,7 @@ def aws(monkeypatch):
         ("NOTES_TABLE", "notes"),
         ("CARDS_TABLE", "cards"),
         ("REVIEWS_TABLE", "reviews"),
+        ("ACCOUNTS_TABLE", "accounts"),
     ]:
         monkeypatch.setenv(env, name)
     caches = [
@@ -64,6 +65,7 @@ def aws(monkeypatch):
         notes.notes_table,
         notes.cards_table,
         notes.reviews_table,
+        accounts.table,
     ]
     for c in caches:
         c.cache_clear()
@@ -76,6 +78,12 @@ def aws(monkeypatch):
             ddb, "cards", "cardKey", [("newKey", "newOrder", "byNew"), ("dueKey", "due", "byDue")]
         )
         _table(ddb, "reviews", "logKey")
+        ddb.create_table(
+            TableName="accounts",
+            AttributeDefinitions=[{"AttributeName": "userId", "AttributeType": "S"}],
+            KeySchema=[{"AttributeName": "userId", "KeyType": "HASH"}],
+            BillingMode="PAY_PER_REQUEST",
+        )
         yield
     for c in caches:
         c.cache_clear()
@@ -530,3 +538,48 @@ def test_streak_counts_right_answers_in_a_row(deck):
     # Reset forgets the streak too.
     assert call("POST", f"{base}/reset") == (200, {"cleared": 1})
     assert card_summary(base, note["id"])["streak"] == 0
+
+
+# ------------------------------------------------------------------ starter workspaces
+
+
+def starter_summary(sub):
+    """{workspace: {deck: card count}} as the API lists them."""
+    out = {}
+    for ws in call("GET", "/workspaces", sub=sub)[1]["workspaces"]:
+        listed = call("GET", f"/workspaces/{ws['id']}/decks", sub=sub)[1]["decks"]
+        out[ws["name"]] = {d["name"]: d["cardCount"] for d in listed}
+    return out
+
+
+def test_new_accounts_get_the_starter_workspaces_once(aws):
+    accounts.record_sign_in("new-user", "+14155550100")
+    expected = {
+        "English to Spanish": {"Simple": 10, "Advanced": 10},
+        "Organic Chemistry": {"Lecture 1": 8, "Lecture 2": 10},
+    }
+    assert starter_summary("new-user") == expected
+    names = [w["name"] for w in call("GET", "/workspaces", sub="new-user")[1]["workspaces"]]
+    assert names == ["English to Spanish", "Organic Chemistry"]
+    # Listing again adds nothing, even after a starter workspace is renamed.
+    ws = call("GET", "/workspaces", sub="new-user")[1]["workspaces"][0]
+    call("PATCH", f"/workspaces/{ws['id']}", {"name": "Spanish"}, sub="new-user")
+    assert len(call("GET", "/workspaces", sub="new-user")[1]["workspaces"]) == 2
+    assert starter.seed("new-user") == 0
+
+
+def test_starter_skips_names_the_account_already_has(aws):
+    accounts.record_sign_in("old-user", "+14155550101")
+    # An account from before sign-in records existed gets nothing (and isn't created).
+    assert starter.seed("no-account") == 0
+    assert accounts.get_account("no-account") is None
+    call("POST", "/workspaces", {"name": "organic chemistry"}, sub="old-user")
+    names = [w["name"] for w in call("GET", "/workspaces", sub="old-user")[1]["workspaces"]]
+    assert sorted(names) == ["English to Spanish", "organic chemistry"]
+
+
+def test_starter_cards_are_all_valid():
+    for _ws, ws_decks in starter.STARTER:
+        for _deck, _description, cards in ws_decks:
+            assert all(front.strip() and back.strip() for front, back in cards)
+            assert len({front for front, _ in cards}) == len(cards)
