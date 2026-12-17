@@ -48,43 +48,51 @@ watch(() => [props.workspaceId, props.deckId], load, { immediate: true })
 </script>
 
 <template>
-  <section class="mt-8" aria-labelledby="cards-title">
-    <div class="flex flex-wrap items-center justify-between gap-3">
+  <section class="mt-6" aria-labelledby="cards-title">
+    <!-- Study first: the main thing to do with a deck -->
+    <div v-if="!loading && !loadError && cardTotal > 0" class="flex flex-col gap-2 sm:flex-row">
+      <RouterLink
+        :to="{ name: 'study', params: { id: workspaceId, deckId } }"
+        class="inline-flex flex-1 items-center justify-center gap-2.5 rounded-2xl bg-butter-400 px-6 py-4 text-lg font-semibold text-butter-950 shadow-sm transition hover:bg-butter-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-butter-600 active:scale-[.99] sm:max-w-sm dark:bg-butter-300 dark:hover:bg-butter-200"
+      >
+        <GraduationCap class="size-6" aria-hidden="true" />
+        Study
+        <span class="text-sm font-normal opacity-70">
+          {{ cardTotal }} {{ cardTotal === 1 ? 'card' : 'cards' }}
+        </span>
+      </RouterLink>
+      <RouterLink
+        v-if="weakCount > 0"
+        :to="{ name: 'study', params: { id: workspaceId, deckId }, query: { weak: '1' } }"
+        class="inline-flex items-center justify-center gap-2 rounded-2xl border border-rose-200 bg-white px-5 py-3 font-semibold text-rose-700 transition hover:bg-rose-50 sm:py-4 dark:border-rose-400/30 dark:bg-stone-900 dark:text-rose-300 dark:hover:bg-rose-400/10"
+        title="Study the cards whose last answer was Again"
+      >
+        <Target class="size-5" aria-hidden="true" />
+        Needs work
+        <span
+          class="rounded-full bg-rose-100 px-2 text-sm text-rose-800 dark:bg-rose-400/20 dark:text-rose-200"
+          >{{ weakCount }}</span
+        >
+      </RouterLink>
+    </div>
+
+    <div
+      class="flex flex-wrap items-center justify-between gap-3"
+      :class="!loading && !loadError && cardTotal > 0 ? 'mt-8' : ''"
+    >
       <h2 id="cards-title" class="text-lg font-semibold">
         Cards
         <span v-if="!loading && !loadError" class="font-normal text-stone-400 dark:text-stone-500">
           {{ cardTotal }}
         </span>
       </h2>
-      <div v-if="!loading && !loadError" class="flex flex-wrap gap-2 [&>a]:whitespace-nowrap">
-        <RouterLink
-          v-if="cardTotal > 0"
-          :to="{ name: 'study', params: { id: workspaceId, deckId } }"
-          class="inline-flex items-center gap-2 rounded-xl border border-butter-300 bg-white px-3.5 py-2 text-sm font-semibold text-stone-800 transition hover:bg-butter-50 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100 dark:hover:bg-stone-800"
-        >
-          <GraduationCap class="size-4" aria-hidden="true" />
-          Study
-        </RouterLink>
-        <RouterLink
-          v-if="weakCount > 0"
-          :to="{ name: 'study', params: { id: workspaceId, deckId }, query: { weak: '1' } }"
-          class="inline-flex items-center gap-2 rounded-xl border border-rose-200 bg-white px-3.5 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 dark:border-rose-400/30 dark:bg-stone-900 dark:text-rose-300 dark:hover:bg-rose-400/10"
-          title="Study the cards whose last answer was Again"
-        >
-          <Target class="size-4" aria-hidden="true" />
-          Needs work
-          <span
-            class="rounded-full bg-rose-100 px-1.5 text-xs text-rose-800 dark:bg-rose-400/20 dark:text-rose-200"
-            >{{ weakCount }}</span
-          >
-        </RouterLink>
-        <RouterLink
-          :to="{ name: 'note-new', params: { id: workspaceId, deckId } }"
-          class="inline-flex items-center gap-2 rounded-xl bg-butter-400 px-3.5 py-2 text-sm font-semibold text-butter-950 shadow-sm transition hover:bg-butter-300 dark:bg-butter-300 dark:hover:bg-butter-200"
-        >
-          <Plus class="size-4" aria-hidden="true" /> Add card
-        </RouterLink>
-      </div>
+      <RouterLink
+        v-if="!loading && !loadError && cardTotal > 0"
+        :to="{ name: 'note-new', params: { id: workspaceId, deckId } }"
+        class="inline-flex items-center gap-2 rounded-xl border border-butter-300 bg-white px-3.5 py-2 text-sm font-semibold whitespace-nowrap text-stone-800 transition hover:bg-butter-50 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100 dark:hover:bg-stone-800"
+      >
+        <Plus class="size-4" aria-hidden="true" /> Add card
+      </RouterLink>
     </div>
 
     <div v-if="loading" class="mt-10 flex justify-center">

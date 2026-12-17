@@ -15,6 +15,7 @@ import {
   type Workspace,
 } from '@/lib/api'
 import { authed } from '@/lib/auth'
+import { useToast } from '@/lib/toast'
 
 const props = defineProps<{ id: string }>()
 
@@ -49,6 +50,7 @@ const moreActions = computed<MenuItem[]>(() => [
 // Asked in a dialog that says what goes with it, since it can't be undone.
 
 const router = useRouter()
+const toast = useToast()
 const confirmingDelete = ref(false)
 const deleting = ref(false)
 const deleteError = ref('')
@@ -66,8 +68,8 @@ async function confirmDelete() {
   try {
     await authed((t) => deleteWorkspace(t, props.id))
     confirmingDelete.value = false
-    // The list shows "Deleted …" once.
-    await router.push({ name: 'workspaces', state: { deleted: name } })
+    toast.success(`Deleted “${name}”.`)
+    await router.push({ name: 'workspaces' })
   } catch (err) {
     deleteError.value = errorMessage(err)
   } finally {
