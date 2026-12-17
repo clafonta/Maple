@@ -585,7 +585,8 @@ watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
       </p>
 
       <!-- The card -->
-      <div class="flex min-h-0 flex-1 flex-col justify-center py-4" aria-live="polite">
+      <!-- The card, with the controls right under it; spare height goes below them. -->
+      <div class="flex min-h-0 shrink flex-col pt-4 pb-5" aria-live="polite">
         <Transition
           mode="out-in"
           enter-active-class="transition duration-300 ease-out motion-reduce:transition-none"
@@ -593,7 +594,7 @@ watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
           leave-active-class="transition duration-200 ease-in motion-reduce:transition-none"
           leave-to-class="-translate-y-4 scale-95 opacity-0"
         >
-          <div :key="card.id" class="h-4/5 max-h-[27.2rem] min-h-[12.8rem]">
+          <div :key="card.id" class="h-[min(27.2rem,52dvh)] min-h-[12.8rem]">
             <FlashCard
               :flipped="flipped"
               :tappable="cardTappable"
