@@ -38,14 +38,17 @@ interface FileDeck {
   notes: FileNote[]
 }
 
+/** An image to upload: a file, or a picture still to be drawn (Anki image occlusion). */
+export type ImageSource = Blob | (() => Promise<Blob>)
+
 /** A card read from a deck file, with its images ready to upload. */
 export interface ImportNote {
   style: CardStyle
   front: string
   back: string
   tags: string[]
-  frontImage?: Blob
-  backImage?: Blob
+  frontImage?: ImageSource
+  backImage?: ImageSource
 }
 export interface ImportDeck {
   name: string

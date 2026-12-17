@@ -30,6 +30,7 @@ import {
   freeName,
   readDeckFile,
   usable,
+  type ImageSource,
   type ImportDeck,
   type ImportNote,
 } from '@/lib/deckFile'
@@ -193,8 +194,14 @@ const result = ref<{
 class Refused extends Error {}
 
 /** Shrink, upload and check one image; its id. Refused images throw Refused. */
-async function addImage(blob: Blob): Promise<string> {
+async function addImage(src: ImageSource): Promise<string> {
   try {
+    let blob: Blob
+    try {
+      blob = typeof src === 'function' ? await src() : src
+    } catch {
+      throw new ImageError('drawing')
+    }
     const { blob: ready, type } = await prepareImage(
       new File([blob], 'image', { type: blob.type || 'image/jpeg' }),
     )

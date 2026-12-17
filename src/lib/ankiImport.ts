@@ -15,7 +15,22 @@
 import { unzipSync } from 'fflate'
 import { decompress } from 'fzstd'
 import type { Database, SqlJsStatic } from 'sql.js'
-import { DeckFileError, MAX_FILE, MAX_NOTES, type ImportDeck, type ImportNote } from './deckFile'
+import type { CardStyle } from './api'
+import {
+  DeckFileError,
+  MAX_FILE,
+  MAX_NOTES,
+  type ImageSource,
+  type ImportDeck,
+  type ImportNote,
+} from './deckFile'
+import {
+  drawOcclusion,
+  occlusionNumbers,
+  overlaySvg,
+  parseOcclusions,
+  type Shape,
+} from './occlusion'
 
 const MAX_FIELD = 5000
 /** Drop control characters except tab and newline (the API refuses them). */
@@ -32,8 +47,10 @@ const IMAGE_TYPES: Record<string, string> = {
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
   png: 'image/png',
+  jpe: 'image/jpeg',
   gif: 'image/gif',
   webp: 'image/webp',
+  svg: 'image/svg+xml',
 }
 
 export interface AnkiResult {
@@ -129,6 +146,11 @@ export function htmlToText(html: string): { text: string; images: string[] } {
   return { text: text.slice(0, MAX_FIELD), images }
 }
 
+/** Cloze text without empty deletions like {{c4::}}, which Anki ignores and Mochi refuses. */
+export function dropEmptyClozes(text: string): string {
+  return text.replace(/\{\{c\d+::\s*(::[^}]*)?\}\}/g, '').trim()
+}
+
 function cleanTags(raw: string): string[] {
   const seen = new Set<string>()
   const tags: string[] = []
@@ -143,10 +165,11 @@ function cleanTags(raw: string): string[] {
 // ------------------------------------------------------------------ the collection
 
 interface NoteType {
+  name: string
   cloze: boolean
   templates: number
-  /** "Basic (optional reversed card)": reversed only when its third field has text. */
-  optionalReverse: boolean
+  /** Field names, in order. */
+  fields: string[]
 }
 
 function rows(db: Database, sql: string): unknown[][] {
@@ -159,29 +182,78 @@ function readNoteTypes(db: Database, modern: boolean): Map<string, NoteType> {
     const templates = new Map<string, number>()
     for (const [ntid, n] of rows(db, 'SELECT ntid, count(*) FROM templates GROUP BY ntid'))
       templates.set(String(ntid), Number(n))
+    const fields = new Map<string, string[]>()
+    const byOrd = rows(db, 'SELECT ntid, ord, name FROM fields').sort(
+      (a, b) => Number(a[1]) - Number(b[1]),
+    )
+    for (const [ntid, , name] of byOrd) {
+      const list = fields.get(String(ntid)) ?? []
+      list.push(String(name))
+      fields.set(String(ntid), list)
+    }
     for (const [id, name, config] of rows(db, 'SELECT id, name, config FROM notetypes')) {
       // NotetypeConfig { Kind kind = 1 }, CLOZE = 1
       const kind = config instanceof Uint8Array ? protoFields(config).find(([n]) => n === 1) : null
       types.set(String(id), {
+        name: String(name),
         cloze: kind?.[1] === 1,
         templates: templates.get(String(id)) ?? 1,
-        optionalReverse: /optional revers/i.test(String(name)),
+        fields: fields.get(String(id)) ?? [],
       })
     }
   } else {
     const json = rows(db, 'SELECT models FROM col')[0]?.[0]
     const models = JSON.parse(String(json || '{}')) as Record<
       string,
-      { name?: string; type?: number; tmpls?: unknown[] }
+      { name?: string; type?: number; tmpls?: unknown[]; flds?: { name?: string; ord?: number }[] }
     >
     for (const [id, m] of Object.entries(models))
       types.set(id, {
+        name: m.name ?? '',
         cloze: m.type === 1,
         templates: m.tmpls?.length ?? 1,
-        optionalReverse: /optional revers/i.test(m.name ?? ''),
+        fields: [...(m.flds ?? [])]
+          .sort((a, b) => (a.ord ?? 0) - (b.ord ?? 0))
+          .map((f) => f.name ?? ''),
       })
   }
   return types
+}
+
+// ------------------------------------------------------------------ which field is which
+
+/** Fields that are bookkeeping, never shown: "ID (hidden)", "Deck ID"… */
+const HIDDEN = /\(hidden\)|^(id|deck id|guid|note id|uuid)$/i
+const FRONT_NAMES = [
+  'front',
+  'text',
+  'question',
+  'term',
+  'word',
+  'expression',
+  'vocabulary',
+  'vocab',
+  'prompt',
+]
+const BACK_NAMES = ['back', 'answer', 'definition', 'meaning', 'translation', 'response']
+const EXTRA_NAMES = ['back extra', 'extra']
+
+/** Which fields are the front and the back (-1: none), going by their names first. */
+export function pickFields(names: string[], cloze: boolean): { front: number; back: number } {
+  const lower = names.map((n) => n.trim().toLowerCase())
+  const find = (wanted: string[]) => {
+    for (const w of wanted) {
+      const i = lower.indexOf(w)
+      if (i >= 0) return i
+    }
+    return -1
+  }
+  const shown = names.map((_, i) => i).filter((i) => !HIDDEN.test(names[i]!.trim()))
+  let front = find(FRONT_NAMES)
+  if (front < 0) front = shown[0] ?? 0
+  let back = find(cloze ? EXTRA_NAMES : BACK_NAMES)
+  if (back < 0 && !cloze) back = shown.find((i) => i !== front) ?? -1
+  return { front, back }
 }
 
 function readDeckNames(db: Database, modern: boolean): Map<string, string> {
@@ -247,6 +319,17 @@ export async function readAnkiPackage(bytes: Uint8Array, sql?: SqlJsStatic): Pro
   let db: Database
   try {
     db = new SQL.Database(unzstd(files.collection!))
+    // Anki declares names COLLATE unicase, a collation of its own that SQLite here doesn't
+    // have, so reading those columns fails. Drop it from this in-memory copy's schema.
+    const unicase = rows(db, "SELECT count(*) FROM sqlite_master WHERE sql LIKE '%unicase%'")
+    if (Number(unicase[0]?.[0])) {
+      db.exec(
+        "PRAGMA writable_schema = ON; UPDATE sqlite_master SET sql = replace(sql, 'COLLATE unicase', '') WHERE sql LIKE '%COLLATE unicase%'; PRAGMA writable_schema = OFF;",
+      )
+      const copy = db.export()
+      db.close()
+      db = new SQL.Database(copy)
+    }
   } catch {
     throw new DeckFileError("That Anki package is damaged and can't be read.")
   }
@@ -283,20 +366,106 @@ export async function readAnkiPackage(bytes: Uint8Array, sql?: SqlJsStatic): Pro
     db.close()
   }
 
-  // The image files the cards use, read from the zip.
-  const parsed = notes.map((n) => ({
-    ...n,
-    front: htmlToText(n.flds[0] ?? ''),
-    back: htmlToText(n.flds[1] ?? ''),
-    rest: n.flds.slice(2).map((f) => htmlToText(f)),
-  }))
-  const wanted = new Set<string>()
-  for (const p of parsed) {
-    const f = p.front.images[0]
-    const b = p.back.images[0] ?? p.rest.find((r) => r.images.length)?.images[0]
-    if (f) wanted.add(f)
-    if (b) wanted.add(b)
+  // Each note as Mochi cards, its images named by file for now.
+  type Ref =
+    | { file: string }
+    | { file: string; mask: string }
+    | { file: string; shapes: Shape[]; active: number; side: 'question' | 'answer' }
+  interface Draft {
+    style: CardStyle
+    front: string
+    back: string
+    frontImage?: Ref
+    backImage?: Ref
   }
+  const field = (n: (typeof notes)[number], name: string) => {
+    const i = n.type?.fields.findIndex((f) => f.trim().toLowerCase() === name) ?? -1
+    return i >= 0 ? (n.flds[i] ?? '') : ''
+  }
+  const firstImage = (html: string) => htmlToText(html).images[0]
+  let extraFields = 0
+  const drafts = notes.map((n) => {
+    const t = n.type ?? { name: '', cloze: false, templates: 1, fields: [] }
+    const names = t.fields.map((f) => f.trim().toLowerCase())
+    const out: Draft[] = []
+    let used: number[]
+
+    if (
+      names.includes('question mask') &&
+      names.includes('answer mask') &&
+      names.includes('image')
+    ) {
+      // Image Occlusion Enhanced: one card, the picture with each mask drawn on.
+      const file = firstImage(field(n, 'image'))
+      const q = firstImage(field(n, 'question mask'))
+      const a = firstImage(field(n, 'answer mask'))
+      if (file && q && a)
+        out.push({
+          style: 'basic',
+          front: htmlToText(field(n, 'header')).text,
+          back: '',
+          frontImage: { file, mask: q },
+          backImage: { file, mask: a },
+        })
+      used = ['header', 'image', 'question mask', 'answer mask', 'original mask'].map((f) =>
+        names.indexOf(f),
+      )
+    } else if (t.cloze && names.includes('occlusion') && names.includes('image')) {
+      // Anki's built-in Image Occlusion: a card per occlusion number.
+      const file = firstImage(field(n, 'image'))
+      const shapes = parseOcclusions(field(n, 'occlusion'))
+      const header = htmlToText(field(n, 'header')).text
+      if (file)
+        for (const active of occlusionNumbers(shapes))
+          out.push({
+            style: 'basic',
+            front: header,
+            back: '',
+            frontImage: { file, shapes, active, side: 'question' },
+            backImage: { file, shapes, active, side: 'answer' },
+          })
+      used = ['header', 'image', 'occlusion'].map((f) => names.indexOf(f))
+    } else {
+      const pick = pickFields(t.fields.length ? t.fields : n.flds.map(() => ''), t.cloze)
+      const optional = /optional revers/i.test(t.name) ? names.indexOf('add reverse') : -1
+      const front = htmlToText(n.flds[pick.front] ?? '')
+      const back = htmlToText(pick.back >= 0 ? (n.flds[pick.back] ?? '') : '')
+      const reversed =
+        !t.cloze && t.templates >= 2 && (optional < 0 || !!htmlToText(n.flds[optional] ?? '').text)
+      used = [pick.front, pick.back, optional]
+      // A back image can come from any other shown field ("Back Extra" on a Basic note).
+      const otherImage = n.flds
+        .map((f, i) =>
+          used.includes(i) || HIDDEN.test(t.fields[i] ?? '') ? undefined : firstImage(f),
+        )
+        .find(Boolean)
+      const frontFile = front.images[0]
+      const backFile = back.images[0] ?? otherImage
+      out.push({
+        style: t.cloze ? 'cloze' : reversed ? 'basic_reversed' : 'basic',
+        front: t.cloze ? dropEmptyClozes(front.text) : front.text,
+        back: back.text,
+        frontImage: frontFile ? { file: frontFile } : undefined,
+        backImage: backFile ? { file: backFile } : undefined,
+      })
+    }
+    // Text in fields that don't come in (Remarks, Back Extra 2…), for the preview's note.
+    const lost = n.flds.some(
+      (f, i) => !used.includes(i) && !HIDDEN.test(t.fields[i] ?? '') && htmlToText(f).text,
+    )
+    if (lost) extraFields += 1
+    return { note: n, cards: out }
+  })
+
+  // The image files the cards use, read from the zip.
+  const wanted = new Set<string>()
+  for (const d of drafts)
+    for (const c of d.cards)
+      for (const ref of [c.frontImage, c.backImage]) {
+        if (!ref) continue
+        wanted.add(ref.file)
+        if ('mask' in ref && typeof ref.mask === 'string') wanted.add(ref.mask)
+      }
   const images = new Map<string, Blob>()
   if (wanted.size && files.media) {
     try {
@@ -313,29 +482,33 @@ export async function readAnkiPackage(bytes: Uint8Array, sql?: SqlJsStatic): Pro
       // Media that can't be read: the cards come without their images.
     }
   }
+  const resolve = (ref: Ref | undefined): ImageSource | undefined => {
+    const base = ref && images.get(ref.file)
+    if (!ref || !base) return undefined
+    if ('mask' in ref) {
+      const mask = images.get(ref.mask)
+      return mask ? () => overlaySvg(base, mask) : undefined
+    }
+    if ('shapes' in ref) return () => drawOcclusion(base, ref.shapes, ref.active, ref.side)
+    return base
+  }
 
   const decks = new Map<string, ImportNote[]>()
-  let extraFields = 0
-  for (const p of parsed) {
-    const t = p.type ?? { cloze: false, templates: 1, optionalReverse: false }
-    const reversed =
-      !t.cloze && t.templates >= 2 && (!t.optionalReverse || !!p.rest[0]?.text.trim())
-    const others = t.optionalReverse ? p.rest.slice(1) : p.rest
-    if (others.some((r) => r.text)) extraFields += 1
-    const backImage = p.back.images[0] ?? p.rest.find((r) => r.images.length)?.images[0]
-    const note: ImportNote = {
-      style: t.cloze ? 'cloze' : reversed ? 'basic_reversed' : 'basic',
-      front: p.front.text,
-      back: p.back.text,
-      tags: cleanTags(p.tags),
-      frontImage: p.front.images[0] ? images.get(p.front.images[0]) : undefined,
-      backImage: backImage ? images.get(backImage) : undefined,
-    }
-    const name = deckName(deckNames.get(p.deck) ?? 'Imported')
-    const list = decks.get(name)
-    if (list) list.push(note)
-    else decks.set(name, [note])
+  for (const { note, cards } of drafts) {
+    const name = deckName(deckNames.get(note.deck) ?? 'Imported')
+    const list = decks.get(name) ?? []
+    decks.set(name, list)
+    for (const c of cards)
+      list.push({
+        style: c.style,
+        front: c.front,
+        back: c.back,
+        tags: cleanTags(note.tags),
+        frontImage: resolve(c.frontImage),
+        backImage: resolve(c.backImage),
+      })
   }
+  for (const [name, list] of decks) if (!list.length) decks.delete(name)
   if (!decks.size) throw new DeckFileError('That Anki package has no cards in it.')
   return {
     decks: [...decks].map(([name, notes]) => ({ name, description: '', notes })),

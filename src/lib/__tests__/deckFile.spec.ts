@@ -46,8 +46,8 @@ describe('deck files', () => {
     ])
     const [first, second] = decks[0]!.notes
     expect(first).toMatchObject({ style: 'basic_reversed', front: '', back: 'France' })
-    expect(first!.frontImage?.type).toBe('image/png')
-    expect(await bytes(first!.frontImage!)).toEqual(await bytes(png))
+    expect((first!.frontImage as Blob).type).toBe('image/png')
+    expect(await bytes(first!.frontImage as Blob)).toEqual(await bytes(png))
     expect(second).toMatchObject({ front: 'second', tags: ['t'], frontImage: undefined })
   })
 

@@ -30,15 +30,47 @@ export function hasTransparency(rgba: Uint8ClampedArray): boolean {
   return false
 }
 
+/** Decode an image with an <img> (for SVG, which createImageBitmap may not take). */
+export async function loadImage(blob: Blob): Promise<HTMLImageElement> {
+  const url = URL.createObjectURL(blob)
+  try {
+    const img = new Image()
+    img.src = url
+    await img.decode()
+    return img
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
+/** An image ready to draw, and its size. SVG without a size is drawn 1024 wide. */
+export async function decodeImage(
+  blob: Blob,
+): Promise<{ source: CanvasImageSource; width: number; height: number; close: () => void }> {
+  try {
+    const bitmap = await createImageBitmap(blob)
+    return {
+      source: bitmap,
+      width: bitmap.width,
+      height: bitmap.height,
+      close: () => bitmap.close(),
+    }
+  } catch {
+    try {
+      const img = await loadImage(blob)
+      const width = img.naturalWidth || MAX_SIDE
+      const height = img.naturalHeight || Math.round((width * 3) / 4)
+      return { source: img, width, height, close: () => {} }
+    } catch {
+      throw new ImageError("That image couldn't be opened. Try a JPEG, PNG or WebP.")
+    }
+  }
+}
+
 export async function prepareImage(file: File): Promise<{ blob: Blob; type: ImageType }> {
   if (!file.type.startsWith('image/')) throw new ImageError('Choose an image file.')
   if (file.size > MAX_INPUT) throw new ImageError('That image is too big. Try one under 25 MB.')
-  let bitmap: ImageBitmap
-  try {
-    bitmap = await createImageBitmap(file)
-  } catch {
-    throw new ImageError("That image couldn't be opened. Try a JPEG, PNG or WebP.")
-  }
+  const bitmap = await decodeImage(file)
   const { width, height } = fitSize(bitmap.width, bitmap.height)
   const canvas = document.createElement('canvas')
   canvas.width = width
@@ -46,7 +78,7 @@ export async function prepareImage(file: File): Promise<{ blob: Blob; type: Imag
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new ImageError("That image couldn't be opened.")
   ctx.imageSmoothingQuality = 'high'
-  ctx.drawImage(bitmap, 0, 0, width, height)
+  ctx.drawImage(bitmap.source, 0, 0, width, height)
   bitmap.close()
 
   if (hasTransparency(ctx.getImageData(0, 0, width, height).data)) {
