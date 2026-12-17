@@ -1,40 +1,20 @@
-// Writing notes as CSV (docs/anki-interop.md §9): UTF-8, comma-separated, RFC 4180 quoting,
-// one row per note: GUID, note type, deck, tags, then the fields. Anki header lines tell
-// Anki (and Mochi's importer) what each column is.
+// Writing a deck's cards as a plain CSV file, for a backup or a spreadsheet: UTF-8,
+// comma-separated, RFC 4180 quoting, a first row of column names, then one row per note:
+// Deck, Front, Back, Tags (separated by spaces).
 
-import type { CardStyle, Note } from './api'
-
-/** Anki's names for its built-in note types, matching Mochi's card styles. */
-export const NOTETYPE_NAMES: Record<CardStyle, string> = {
-  basic: 'Basic',
-  basic_reversed: 'Basic (and reversed card)',
-  cloze: 'Cloze',
-}
-
-/** A note type name from a file back to a card style (anything unknown stays undefined). */
-export function styleForNotetype(name: string): CardStyle | undefined {
-  const n = name.trim().toLowerCase()
-  if (!n) return undefined
-  if (n.includes('cloze')) return 'cloze'
-  if (n.includes('revers')) return 'basic_reversed'
-  if (n.startsWith('basic')) return 'basic'
-  return undefined
-}
+import type { Note } from './api'
 
 export interface ExportOptions {
-  /** Anki "#key:value" header lines (default); otherwise a row of column names. */
-  ankiHeaders: boolean
   /** Prefix cells that spreadsheets would run as formulas with an apostrophe. */
   spreadsheetSafe: boolean
 }
 
 export interface ExportDeck {
-  /** Anki deck name: "Workspace::Deck". */
-  ankiName: string
+  name: string
   notes: Note[]
 }
 
-const COLUMNS = ['GUID', 'Note type', 'Deck', 'Tags', 'Front', 'Back']
+export const COLUMNS = ['Deck', 'Front', 'Back', 'Tags']
 
 /** Spreadsheets treat cells starting with these as formulas. */
 const FORMULA_START = /^[=+\-@\t\r]/
@@ -44,39 +24,11 @@ export function csvCell(value: string, spreadsheetSafe = false): string {
   return /[",\r\n]|^\s|\s$/.test(v) ? `"${v.replace(/"/g, '""')}"` : v
 }
 
-/** Anki deck names use "::" between levels; a name can't contain it itself. */
-export function ankiDeckName(workspace: string, deck: string): string {
-  const clean = (s: string) => s.replace(/::/g, ':').trim()
-  return `${clean(workspace)}::${clean(deck)}`
-}
-
 export function buildCsv(decks: ExportDeck[], options: ExportOptions): string {
-  const lines: string[] = []
-  if (options.ankiHeaders) {
-    lines.push(
-      '#separator:Comma',
-      '#html:false',
-      `#columns:${COLUMNS.join(',')}`,
-      '#guid column:1',
-      '#notetype column:2',
-      '#deck column:3',
-      '#tags column:4',
-    )
-  } else {
-    lines.push(COLUMNS.join(','))
-  }
+  const lines = [COLUMNS.join(',')]
   for (const deck of decks) {
     for (const note of deck.notes) {
-      // Notes imported from Anki keep their GUID; Mochi's own notes use their ID, which
-      // Mochi's importer also matches, so re-importing updates instead of duplicating.
-      const row = [
-        note.guid ?? note.id,
-        NOTETYPE_NAMES[note.style],
-        deck.ankiName,
-        note.tags.join(' '),
-        note.fields.front,
-        note.fields.back,
-      ]
+      const row = [deck.name, note.fields.front, note.fields.back, note.tags.join(' ')]
       lines.push(row.map((c) => csvCell(c, options.spreadsheetSafe)).join(','))
     }
   }

@@ -1,4 +1,4 @@
-"""Cloze deletions, written as in Anki (docs/anki-interop.md §4):
+"""Cloze deletions:
     The capital of {{c1::France}} is {{c2::Paris::city}}.
 Each cloze number makes one card (template = number - 1). On card N, the cN deletions are
 hidden (showing the hint, if any) and the other deletions show their text.

@@ -8,7 +8,7 @@ const router = createRouter({
   history: createMemoryHistory(),
   routes: [
     { path: '/', component: { template: '<div />' } },
-    { path: '/import', name: 'import', component: { template: '<div />' } },
+    { path: '/edit', name: 'edit', component: { template: '<div />' } },
     { path: '/export', name: 'export', component: { template: '<div />' } },
   ],
 })
@@ -21,7 +21,7 @@ async function mountMenu() {
     props: {
       label: 'More deck actions',
       items: [
-        { label: 'Import cards', to: { name: 'import' } },
+        { label: 'Edit deck', to: { name: 'edit' } },
         { label: 'Export cards', to: { name: 'export' } },
       ],
     },
@@ -45,8 +45,8 @@ describe('OverflowMenu', () => {
     await button.trigger('click')
     await nextTick()
     expect(button.attributes('aria-expanded')).toBe('true')
-    expect(items().map((i) => i.textContent?.trim())).toEqual(['Import cards', 'Export cards'])
-    expect(items()[0]!.getAttribute('href')).toBe('/import')
+    expect(items().map((i) => i.textContent?.trim())).toEqual(['Edit deck', 'Export cards'])
+    expect(items()[0]!.getAttribute('href')).toBe('/edit')
     expect(document.activeElement).toBe(items()[0])
 
     await button.trigger('click')
@@ -92,7 +92,7 @@ describe('OverflowMenu actions', () => {
     wrapper = mount(OverflowMenu, {
       props: {
         items: [
-          { label: 'Import cards', to: { name: 'import' } },
+          { label: 'Edit deck', to: { name: 'edit' } },
           { label: 'Reset progress', onSelect: () => ran++, danger: true },
         ],
       },

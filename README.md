@@ -1,8 +1,8 @@
 # Mochi
 
-A spaced-repetition flashcard app for the web, with Anki import and export. Scheduling uses FSRS.
+A simple flashcard app for the web: write cards, study them, and Mochi puts the ones you miss first.
 
-**Status:** skeleton. The stack is wired up end to end; there are no app features yet.
+**Status:** live: workspaces, decks, cards, Study (Type, Choose, Flip), Claude-checked typed answers and CSV export.
 
 **Live:** https://mochinow.com (production; `www.mochinow.com` redirects there) · https://preview-q437--mochi.amplify.app (preview)
 
@@ -98,7 +98,6 @@ aws amplifygen3 var set VITE_API_URL <ApiUrl> -e preview
 
 ## Docs
 
-- [Anki interoperability spec](docs/anki-interop.md)
 - AWS permissions in `docs/aws/`:
   - [`mochi-dev` user: Amplify](docs/aws/mochi-dev-policy.json)
   - [`mochi-dev` user: Python API deploys](docs/aws/mochi-api-deploy-policy.json)

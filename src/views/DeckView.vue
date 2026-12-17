@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { ChevronRight, Download, LoaderCircle, Pencil, RotateCcw, Upload } from '@lucide/vue'
+import { ChevronRight, Download, LoaderCircle, Pencil, RotateCcw } from '@lucide/vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import DeckForm from '@/components/DeckForm.vue'
 import DeckNotes from '@/components/DeckNotes.vue'
@@ -27,16 +27,11 @@ const props = defineProps<{ id: string; deckId: string }>()
  * cards.
  */
 const moreActions = computed<MenuItem[]>(() => {
+  if ((deck.value?.cardCount ?? 0) === 0) return []
   const params = { id: props.id, deckId: props.deckId }
-  const hasCards = (deck.value?.cardCount ?? 0) > 0
   return [
-    { label: 'Import cards', to: { name: 'deck-import', params }, icon: Upload },
-    ...(hasCards
-      ? [
-          { label: 'Export cards', to: { name: 'deck-export', params }, icon: Download },
-          { label: 'Reset progress', onSelect: askReset, icon: RotateCcw, danger: true },
-        ]
-      : []),
+    { label: 'Export cards', to: { name: 'deck-export', params }, icon: Download },
+    { label: 'Reset progress', onSelect: askReset, icon: RotateCcw, danger: true },
   ]
 })
 
@@ -200,7 +195,12 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
           >
             <Pencil class="size-4" aria-hidden="true" />
           </button>
-          <OverflowMenu class="ml-auto shrink-0" :items="moreActions" label="More deck actions" />
+          <OverflowMenu
+            v-if="moreActions.length"
+            class="ml-auto shrink-0"
+            :items="moreActions"
+            label="More deck actions"
+          />
         </div>
         <p
           v-if="deck.description"

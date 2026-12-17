@@ -12,7 +12,7 @@ export interface TextPart {
 export interface CardFaces {
   /** What the card asks. */
   question: TextPart[]
-  /** What it shows after answering, under the question (like Anki's {{FrontSide}}). */
+  /** What it shows after answering, under the question. */
   answer: TextPart[]
   /** Cloze cards: the answer replaces the question instead of going under it. */
   cloze: boolean
@@ -110,7 +110,7 @@ export function cardLabel(style: CardStyle, template: number): string {
   return template === 1 ? 'Reverse' : 'Card'
 }
 
-/** Split typed tags: whitespace separates tags, as in Anki. */
+/** Split typed tags: whitespace separates tags. */
 export function parseTags(text: string): string[] {
   const seen = new Set<string>()
   return text

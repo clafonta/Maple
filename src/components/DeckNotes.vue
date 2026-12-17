@@ -121,12 +121,6 @@ watch(() => [props.workspaceId, props.deckId], load, { immediate: true })
       >
         <Plus class="size-5" aria-hidden="true" /> Add your first card
       </RouterLink>
-      <RouterLink
-        :to="{ name: 'deck-import', params: { id: workspaceId, deckId } }"
-        class="mt-3 text-sm font-medium text-stone-600 underline-offset-4 hover:underline dark:text-stone-400"
-      >
-        or import a CSV file
-      </RouterLink>
     </div>
 
     <template v-else>

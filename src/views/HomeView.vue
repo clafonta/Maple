@@ -14,8 +14,8 @@ const features = [
   },
   {
     icon: FileStack,
-    title: 'Bring your Anki decks',
-    body: 'Import the decks you already have, and export them any time.',
+    title: 'Plain and simple',
+    body: 'A question on the front, the answer on the back. Export your cards any time.',
   },
   {
     icon: Smartphone,

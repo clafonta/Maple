@@ -145,15 +145,12 @@ def seed(user_id: str) -> int:
                 deck = decks.create_deck(
                     user_id, ws["id"], {"name": deck_name, "description": description}
                 )
-                notes.import_notes(
+                notes.add_notes(
                     user_id,
                     ws["id"],
                     deck["id"],
-                    {
-                        "style": "basic",
-                        "duplicates": "add",
-                        "notes": [{"front": f, "back": b} for f, b in cards],
-                    },
+                    "basic",
+                    [{"front": f, "back": b} for f, b in cards],
                 )
             added += 1
         return added

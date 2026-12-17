@@ -163,8 +163,8 @@ async function remove() {
   }
 }
 
-// Ctrl/Cmd+Enter saves (and keeps adding, on the new-card page), as in Anki.
-// Ctrl/Cmd+Shift+C adds a cloze deletion (with Alt, the same number again), as in Anki.
+// Ctrl/Cmd+Enter saves (and keeps adding, on the new-card page).
+// Ctrl/Cmd+Shift+C adds a cloze deletion (with Alt, the same number again).
 function onKeydown(e: KeyboardEvent) {
   if (isCloze.value && e.shiftKey && (e.metaKey || e.ctrlKey) && e.code === 'KeyC') {
     e.preventDefault()

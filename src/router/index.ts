@@ -55,13 +55,6 @@ const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
-      path: '/workspaces/:id/decks/:deckId/import',
-      name: 'deck-import',
-      component: () => import('@/views/ImportView.vue'),
-      props: true,
-      meta: { requiresAuth: true },
-    },
-    {
       path: '/workspaces/:id/decks/:deckId/cards/:noteId',
       name: 'note-edit',
       component: () => import('@/views/NoteEditorView.vue'),

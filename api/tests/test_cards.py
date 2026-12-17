@@ -219,88 +219,6 @@ def test_deck_and_workspace_updates_against_real_expressions(deck):
     assert call("PATCH", f"/workspaces/{ws}", {"name": "Español"})[0] == 200
 
 
-# ------------------------------------------------------------------ import
-
-
-def imp(base, rows, style="basic", duplicates="update"):
-    return call(
-        "POST", f"{base}/notes/import", {"style": style, "duplicates": duplicates, "notes": rows}
-    )
-
-
-def test_import_adds_notes_and_reports_bad_rows(deck):
-    base, *_ = deck
-    status, body = imp(
-        base,
-        [
-            {"front": "uno", "back": "one", "tags": ["numbers"]},
-            {"front": "", "back": "nothing"},
-            {"front": "dos", "back": "two"},
-            {"front": "tres", "back": "three", "guid": "bad guid with spaces"},
-        ],
-        style="basic_reversed",
-    )
-    assert status == 200
-    assert body == {
-        "added": 2,
-        "updated": 0,
-        "unchanged": 0,
-        "skipped": 0,
-        "errors": [{"index": 1, "error": "front_required"}, {"index": 3, "error": "invalid_guid"}],
-    }
-    assert deck_count(base) == 4
-    notes_ = call("GET", f"{base}/notes")[1]["notes"]
-    assert {n["fields"]["front"] for n in notes_} == {"uno", "dos"}
-    assert all(len(n["cards"]) == 2 for n in notes_)
-
-
-def test_import_duplicates_update_skip_or_add(deck):
-    base, *_ = deck
-    note = add(base, "hablar", "speak", tags=["verbs"])
-    call("POST", f"{base}/cards/{note['id']}-0/answer", {"again": True})
-
-    # Update (default): matched on the front within the same style; progress kept.
-    _, body = imp(base, [{"front": "hablar", "back": "to speak"}])
-    assert (body["updated"], body["added"]) == (1, 0)
-    after = call("GET", f"{base}/notes/{note['id']}")[1]["note"]
-    assert after["fields"]["back"] == "to speak"
-    assert after["tags"] == ["verbs"]  # no tags in the row: kept
-    assert after["cards"][0]["needsWork"] is True
-
-    assert imp(base, [{"front": "hablar", "back": "to speak"}])[1]["unchanged"] == 1
-    assert imp(base, [{"front": "hablar", "back": "x"}], duplicates="skip")[1]["skipped"] == 1
-    assert imp(base, [{"front": "hablar", "back": "x"}], duplicates="add")[1]["added"] == 1
-    # Another style isn't a duplicate.
-    assert imp(base, [{"front": "hablar", "back": "x"}], style="basic_reversed")[1]["added"] == 1
-
-
-def test_import_matches_guids_and_rows_within_the_file(deck):
-    base, *_ = deck
-    rows = [
-        {"front": "a", "back": "1", "guid": "Abc#1"},
-        {"front": "a2", "back": "2", "guid": "Abc#1"},
-    ]
-    body = imp(base, rows)[1]
-    assert (body["added"], body["updated"]) == (1, 1)
-    # Re-import with a changed front still matches on the GUID.
-    body = imp(base, [{"front": "a3", "back": "2", "guid": "Abc#1", "tags": []}])[1]
-    assert body["updated"] == 1
-    notes_ = call("GET", f"{base}/notes")[1]["notes"]
-    assert [n["fields"]["front"] for n in notes_] == ["a3"]
-
-
-def test_import_validation(deck):
-    base, *_ = deck
-    assert imp(base, [])[0] == 400
-    assert imp(base, [{"front": "a"}] * 101)[0] == 400
-    assert imp(base, [{"front": "a"}], style="typing") == (400, {"error": "invalid_style"})
-    assert imp(base, [{"front": "a"}], duplicates="merge")[0] == 400
-    status, _ = call(
-        "POST", f"{base}/notes/import", {"style": "basic", "notes": [{"front": "a"}]}, sub="user-2"
-    )
-    assert status == 404
-
-
 # ------------------------------------------------------------------ cloze
 
 
@@ -350,30 +268,6 @@ def test_cloze_cards_ask_for_their_own_deletion(deck):
     note = notes._note_item("user-1", ws, d, target["id"])
     assert study.answer_side(note, 0) == "Paris"
     assert study.answer_side(note, 1) == "France"
-
-
-def test_cloze_import(deck):
-    base, *_ = deck
-    body = imp(
-        base,
-        [{"front": "{{c1::uno}} = one, {{c2::dos}} = two", "back": ""}, {"front": "no cloze"}],
-        style="cloze",
-    )[1]
-    assert body["added"] == 1 and body["errors"] == [{"index": 1, "error": "cloze_required"}]
-    assert deck_count(base) == 2
-
-
-def test_import_matches_exported_note_ids(deck):
-    base, *_ = deck
-    note = add(base, "hablar", "speak")
-    body = imp(base, [{"front": "hablar", "back": "to speak", "guid": note["id"]}])[1]
-    assert (body["updated"], body["added"]) == (1, 0)
-    assert "guid" not in call("GET", f"{base}/notes/{note['id']}")[1]["note"]
-    # Anki GUIDs are kept and returned.
-    added = imp(base, [{"front": "comer", "back": "to eat", "guid": "Qz1"}])[1]
-    assert added["added"] == 1
-    notes_ = call("GET", f"{base}/notes")[1]["notes"]
-    assert [n.get("guid") for n in notes_ if n["fields"]["front"] == "comer"] == ["Qz1"]
 
 
 # ------------------------------------------------------------------ checking answers with Claude
@@ -623,3 +517,18 @@ def test_delete_workspace_removes_everything_in_it_and_nothing_else(deck):
     assert len(keys("cards", "cardKey")) == 1  # the other workspace's card
     assert [w["name"] for w in call("GET", "/workspaces")[1]["workspaces"]] == ["Other"]
     assert call("GET", f"/workspaces/{theirs}", sub="user-2")[0] == 200
+
+
+def test_add_notes_in_bulk(deck):
+    base, ws, d = deck
+    made = notes.add_notes(
+        "user-1",
+        ws,
+        d,
+        "basic",
+        [{"front": "uno", "back": "one"}, {"front": "dos", "back": "two", "tags": ["n"]}],
+    )
+    assert made == 2 and deck_count(base) == 2
+    listed = call("GET", f"{base}/notes")[1]["notes"]
+    assert sorted(n["fields"]["front"] for n in listed) == ["dos", "uno"]
+    assert call("POST", f"{base}/notes/import", {"notes": []})[0] == 404  # no import route

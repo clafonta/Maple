@@ -2,9 +2,8 @@
 
 DynamoDB table keyed by (ownerId, deckKey), where deckKey is "<workspaceId>#<deckId>", so one
 query by owner and key prefix lists a workspace's decks, and every read is scoped to the
-signed-in user. Decks are flat within a workspace: per docs/anki-interop.md §3.1 an Anki
-top-level deck maps to a workspace and its sub-decks to decks, so names are unique within a
-workspace (ignoring case) for imports to match.
+signed-in user. Decks are flat within a workspace, and names are unique within a workspace
+(ignoring case).
 """
 
 from __future__ import annotations

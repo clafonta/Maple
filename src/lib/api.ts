@@ -278,8 +278,6 @@ export interface Note {
   style: CardStyle
   fields: NoteFields
   tags: string[]
-  /** Set for notes imported with a GUID (from Anki); exports use it. */
-  guid?: string
   cards: CardSummary[]
   createdAt: string
   updatedAt: string
@@ -431,45 +429,11 @@ export function gradeAnswer(
   )
 }
 
-export type DuplicateMode = 'update' | 'skip' | 'add'
-
-export interface ImportRow {
-  front: string
-  back: string
-  tags?: string[]
-  guid?: string
-}
-
-export interface ImportResult {
-  added: number
-  updated: number
-  unchanged: number
-  skipped: number
-  /** Rows the API refused, by their index in the batch sent. */
-  errors: { index: number; error: string }[]
-}
-
-/** Import up to 100 notes into a deck (the screen sends a file in batches). */
-export function importNotes(
-  accessToken: string,
-  workspaceId: string,
-  deckId: string,
-  batch: { style: CardStyle; duplicates: DuplicateMode; notes: ImportRow[] },
-  fetchImpl: typeof fetch = fetch,
-) {
-  return request<ImportResult>(
-    `${notesPath(workspaceId, deckId)}/import`,
-    jsonWithToken(accessToken, 'POST', batch),
-    fetchImpl,
-  )
-}
-
 const MESSAGES: Record<string, string> = {
   front_required: 'Write something on the front.',
   cloze_required: 'Add at least one cloze deletion, like {{c1::Paris}}.',
   invalid_cloze: 'Cloze numbers go from c1 to c100.',
   empty_cloze: 'Each cloze deletion needs some text, like {{c1::Paris}}.',
-  invalid_guid: 'The GUID column has a value Anki would not write.',
   back_required: 'A reversed card needs a back too, since it asks with the back.',
   invalid_front: 'Keep the front to 5,000 characters.',
   invalid_back: 'Keep the back to 5,000 characters.',

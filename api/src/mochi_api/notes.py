@@ -1,4 +1,4 @@
-"""Notes and the cards they make (docs/anki-interop.md §3: note, card_style, card).
+"""Notes and the cards they make.
 
 A note holds the fields (Front, Back), tags and a card style; the style decides its cards:
   basic           -> card 0: Front, then Back
@@ -83,7 +83,7 @@ def clean_field(raw: Any, field: str, required: bool) -> str:
 
 
 def clean_tags(raw: Any) -> list[str]:
-    """Anki tags: no spaces (whitespace inside a tag becomes _), unique ignoring case."""
+    """Tags: no spaces (whitespace inside a tag becomes _), unique ignoring case."""
     if raw is None:
         return []
     if isinstance(raw, str):
@@ -185,7 +185,6 @@ def public_note(item: dict[str, Any], card_items: list[dict[str, Any]]) -> dict[
         "style": item["style"],
         "fields": {"front": item["front"], "back": item.get("back", "")},
         "tags": list(item.get("tags", [])),
-        **({"guid": item["guid"]} if item.get("guid") else {}),
         "cards": [public_card(c) for c in sorted(card_items, key=lambda c: int(c["template"]))],
         "createdAt": item["createdAt"],
         "updatedAt": item.get("updatedAt", item["createdAt"]),
@@ -395,126 +394,38 @@ def delete_workspace(owner_id: str, workspace_id: str) -> dict[str, int]:
     return {"decks": deck_count, "cards": cards}
 
 
-# ------------------------------------------------------------------ import
-
-MAX_IMPORT_BATCH = 100
-DUPLICATE_MODES = ("update", "skip", "add")
-_GUID = re.compile(r"^[\x21-\x7e]{1,64}$")  # Anki GUIDs: short printable ASCII
+# ------------------------------------------------------------------ adding notes in bulk
 
 
-def _clean_guid(raw: Any) -> str | None:
-    if raw in (None, ""):
-        return None
-    if not isinstance(raw, str) or not _GUID.match(raw):
-        raise ApiError("invalid_guid", 400)
-    return raw
-
-
-def import_notes(
-    owner_id: str, workspace_id: str, deck_id: str, body: dict[str, Any]
-) -> dict[str, Any]:
-    """Add a batch of notes from a CSV import (docs/anki-interop.md §9).
-
-    Body: {"style", "duplicates": update|skip|add, "notes": [{front, back, tags?, guid?}]}.
-    A row is a duplicate when its GUID matches a note's, or, with no GUID, when its front
-    matches the front of a note of the same style in this deck. "update" replaces the
-    fields (and the tags, when the row has them) and keeps review progress.
-    Rows that fail validation are reported by index and skipped; the rest still import.
-    """
+def add_notes(
+    owner_id: str, workspace_id: str, deck_id: str, style: str, rows: list[dict[str, Any]]
+) -> int:
+    """Add several notes at once, in batched writes (the starter workspaces). Each row is
+    {"front", "back", "tags"?}, checked as for one note. Returns how many cards were made."""
     decks.get_deck(owner_id, workspace_id, deck_id)
-    style = clean_style(body.get("style"))
-    mode = body.get("duplicates", "update")
-    if mode not in DUPLICATE_MODES:
-        raise ApiError("invalid_request", 400, "duplicates must be update, skip or add")
-    rows = body.get("notes")
-    if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_IMPORT_BATCH:
-        raise ApiError("invalid_request", 400, f"notes must be a list of 1-{MAX_IMPORT_BATCH}")
-
-    existing = _query_prefix(notes_table(), owner_id, "noteKey", prefix(workspace_id, deck_id))
-    # Mochi's CSV export writes a note's ID as its GUID when it has none from Anki.
-    by_guid = {n.get("guid") or n["noteId"]: n for n in existing}
-    by_front = {
-        (n["style"], n["front"]): n for n in sorted(existing, key=lambda n: n["createdAt"])[::-1]
-    }
-
-    added = updated = unchanged = skipped = 0
-    errors: list[dict[str, Any]] = []
+    now = now_iso()
     new_notes: list[dict[str, Any]] = []
     new_cards: list[dict[str, Any]] = []
-    now = now_iso()
-
-    for index, row in enumerate(rows):
-        try:
-            if not isinstance(row, dict):
-                raise ApiError("invalid_request", 400)
-            payload: dict[str, Any] = {"style": style, "fields": row}
-            has_tags = row.get("tags") is not None
-            if has_tags:
-                payload["tags"] = row["tags"]
-            content = clean_note(payload)
-            guid = _clean_guid(row.get("guid"))
-        except ApiError as err:
-            errors.append({"index": index, "error": err.code})
-            continue
-
-        match = by_guid.get(guid) if guid else by_front.get((style, content["front"]))
-        if match is not None and mode != "add":
-            if mode == "skip":
-                skipped += 1
-                continue
-            tags = content["tags"] if has_tags else list(match.get("tags", []))
-            if (match["front"], match.get("back", ""), list(match.get("tags", []))) == (
-                content["front"],
-                content["back"],
-                tags,
-            ):
-                unchanged += 1
-                continue
-            # A GUID match in another style keeps its own style, so its cards and progress stay.
-            notes_table().update_item(
-                Key={"ownerId": owner_id, "noteKey": match["noteKey"]},
-                UpdateExpression="SET #f = :f, #b = :b, #t = :t, #u = :now",
-                ExpressionAttributeNames={
-                    "#f": "front",
-                    "#b": "back",
-                    "#t": "tags",
-                    "#u": "updatedAt",
-                },
-                ExpressionAttributeValues={
-                    ":f": content["front"],
-                    ":b": content["back"],
-                    ":t": tags,
-                    ":now": now,
-                },
-            )
-            match.update(front=content["front"], back=content["back"], tags=tags)
-            updated += 1
-            continue
-
+    for row in rows:
+        content = clean_note({"style": style, "fields": row, "tags": row.get("tags", [])})
         note_id = uuid.uuid4().hex
-        item = {
-            "ownerId": owner_id,
-            "noteKey": f"{prefix(workspace_id, deck_id)}{note_id}",
-            "workspaceId": workspace_id,
-            "deckId": deck_id,
-            "noteId": note_id,
-            **content,
-            **({"guid": guid} if guid else {}),
-            "addedAt": order_stamp(),
-            "createdAt": now,
-            "updatedAt": now,
-        }
-        new_notes.append(item)
+        new_notes.append(
+            {
+                "ownerId": owner_id,
+                "noteKey": f"{prefix(workspace_id, deck_id)}{note_id}",
+                "workspaceId": workspace_id,
+                "deckId": deck_id,
+                "noteId": note_id,
+                **content,
+                "addedAt": order_stamp(),
+                "createdAt": now,
+                "updatedAt": now,
+            }
+        )
         new_cards += [
             new_card_item(owner_id, workspace_id, deck_id, note_id, t, now)
             for t in templates(content)
         ]
-        # Later rows in the same file match the rows added before them.
-        if guid:
-            by_guid[guid] = item
-        by_front[(style, content["front"])] = item
-        added += 1
-
     with notes_table().batch_writer() as batch:
         for item in new_notes:
             batch.put_item(Item=item)
@@ -522,11 +433,4 @@ def import_notes(
         for c in new_cards:
             batch.put_item(Item=c)
     decks.adjust_card_count(owner_id, workspace_id, deck_id, len(new_cards))
-
-    return {
-        "added": added,
-        "updated": updated,
-        "unchanged": unchanged,
-        "skipped": skipped,
-        "errors": errors,
-    }
+    return len(new_cards)

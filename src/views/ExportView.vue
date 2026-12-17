@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Export a deck, or every deck in a workspace, as a CSV file (docs/anki-interop.md §9).
+// Export a deck, or every deck in a workspace, as a plain CSV file.
 // Built in the browser from the notes the API already returns.
 import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
@@ -16,7 +16,7 @@ import {
   type Workspace,
 } from '@/lib/api'
 import { authed } from '@/lib/auth'
-import { ankiDeckName, buildCsv, download, fileName } from '@/lib/csvExport'
+import { buildCsv, download, fileName } from '@/lib/csvExport'
 
 const props = defineProps<{ id: string; deckId?: string }>()
 
@@ -25,7 +25,6 @@ const decks = ref<{ deck: Deck; notes: Note[] }[]>([])
 const loading = ref(true)
 const notFound = ref(false)
 const loadError = ref('')
-const ankiHeaders = ref(true)
 const spreadsheetSafe = ref(false)
 const saved = ref(false)
 
@@ -75,10 +74,10 @@ function save() {
   if (!workspace.value || !noteCount.value) return
   const csv = buildCsv(
     decks.value.map(({ deck, notes }) => ({
-      ankiName: ankiDeckName(workspace.value!.name, deck.name),
+      name: deck.name,
       notes: [...notes].reverse(), // oldest first, the order they were added
     })),
-    { ankiHeaders: ankiHeaders.value, spreadsheetSafe: spreadsheetSafe.value },
+    { spreadsheetSafe: spreadsheetSafe.value },
   )
   download(csv, fileName(title.value), spreadsheetSafe.value)
   saved.value = true
@@ -136,22 +135,12 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
         class="mt-6 space-y-4 rounded-2xl border border-butter-200 bg-white/80 p-5 dark:border-stone-800 dark:bg-stone-900/70"
       >
         <label class="flex gap-3">
-          <input v-model="ankiHeaders" type="checkbox" class="mt-1 size-4 accent-butter-500" />
-          <span>
-            <span class="font-medium">Include Anki header lines</span>
-            <span class="block text-sm text-stone-500 dark:text-stone-400">
-              Tell Anki and Mochi which column is which. Turn off for a plain first row of column
-              names.
-            </span>
-          </span>
-        </label>
-        <label class="flex gap-3">
           <input v-model="spreadsheetSafe" type="checkbox" class="mt-1 size-4 accent-butter-500" />
           <span>
             <span class="font-medium">Safe for spreadsheets</span>
             <span class="block text-sm text-stone-500 dark:text-stone-400">
               Adds an apostrophe before text starting with =, +, - or @, so Excel and Sheets don't
-              run it as a formula. Leave off to import the file back unchanged.
+              run it as a formula.
             </span>
           </span>
         </label>
@@ -159,11 +148,7 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
 
       <p class="mt-4 flex gap-2 text-sm text-stone-600 dark:text-stone-400">
         <Info class="mt-0.5 size-4 shrink-0 text-butter-600" aria-hidden="true" />
-        <span>
-          Columns: GUID, note type, deck (as <em>{{ workspace?.name }}::deck</em>), tags, front and
-          back. Which cards need work isn't included. Importing a deck's file back into that deck
-          updates its cards instead of adding copies.
-        </span>
+        <span> Columns: deck, front, back and tags. Which cards need work isn't included. </span>
       </p>
 
       <div class="mt-6 flex flex-wrap items-center gap-3">
