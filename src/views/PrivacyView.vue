@@ -1,0 +1,69 @@
+<script setup lang="ts">
+import { RouterLink } from 'vue-router'
+import LegalPage from '@/components/LegalPage.vue'
+</script>
+
+<template>
+  <LegalPage title="Privacy" updated="December 16, 2026">
+    <p>
+      Mochi is a simple flashcard app. This page explains what we keep about you, why, and who else
+      handles it. The short version: we keep your phone number and the cards you write, we use them
+      only to run Mochi, and we don't sell or share them for advertising.
+    </p>
+
+    <h2>What we keep</h2>
+    <ul>
+      <li>
+        <strong>Your phone number</strong>, to create your account and send you sign-in codes, plus
+        when you joined and last signed in.
+      </li>
+      <li>
+        <strong>What you make in Mochi:</strong> your workspaces, decks and cards, and, for each
+        card, how often you've missed it, so Study can show those cards first.
+      </li>
+      <li>
+        <strong>In your browser:</strong> your sign-in session and a few settings (light or dark
+        theme, your study mode), so the next visit picks up where you left off. Mochi uses no
+        advertising or tracking cookies and no analytics.
+      </li>
+    </ul>
+
+    <h2>Text messages</h2>
+    <p>
+      We text your phone only to send sign-in codes you ask for, one message per request. Message
+      and data rates may apply. We never send marketing texts, and we don't share your phone number
+      or your consent to receive texts with anyone for their marketing.
+    </p>
+
+    <h2>Checking typed answers</h2>
+    <p>
+      When you study by typing, Mochi may ask an AI model (Claude, from Anthropic, run on Amazon
+      Bedrock) whether your answer means the same as the card's answer. Only that card's text and
+      what you typed are sent, for that one check. Neither is stored by the check or used to train
+      models.
+    </p>
+
+    <h2>Who handles your data</h2>
+    <p>
+      Mochi runs on Amazon Web Services (AWS) in the United States: AWS stores your account and
+      cards, sends the sign-in texts and runs the answer check. We don't sell your information or
+      share it with anyone else, unless the law requires it.
+    </p>
+
+    <h2>Your choices</h2>
+    <ul>
+      <li>Edit or delete any card, deck or workspace at any time; deleting is permanent.</li>
+      <li>Export your cards as a CSV file from any deck or workspace.</li>
+      <li>Sign out to remove your session from this browser.</li>
+    </ul>
+
+    <h2>Children</h2>
+    <p>Mochi isn't meant for children under 13, and we don't knowingly keep their information.</p>
+
+    <h2>Changes</h2>
+    <p>
+      If this page changes, we'll update the date at the top. See also our
+      <RouterLink to="/terms">Terms</RouterLink>.
+    </p>
+  </LegalPage>
+</template>

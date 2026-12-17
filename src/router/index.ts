@@ -11,6 +11,8 @@ declare module 'vue-router' {
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
+  // A new page starts at the top (footer links included); Back returns to where you were.
+  scrollBehavior: (_to, _from, saved) => saved ?? { top: 0 },
   routes: [
     { path: '/', name: 'home', component: HomeView },
     {
@@ -75,6 +77,8 @@ const router = createRouter({
       redirect: (to) => ({ name: 'study', params: to.params, query: to.query }),
     },
     { path: '/status', name: 'status', component: () => import('@/views/StatusView.vue') },
+    { path: '/privacy', name: 'privacy', component: () => import('@/views/PrivacyView.vue') },
+    { path: '/terms', name: 'terms', component: () => import('@/views/TermsView.vue') },
     {
       path: '/:pathMatch(.*)*',
       name: 'not-found',

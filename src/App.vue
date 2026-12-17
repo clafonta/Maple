@@ -57,9 +57,17 @@ watch(
         class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4 py-5 text-xs text-stone-500 sm:px-6 dark:text-stone-400"
       >
         <p>Mochi · Make it stick</p>
-        <RouterLink to="/status" class="hover:text-stone-800 dark:hover:text-stone-100"
-          >System status</RouterLink
-        >
+        <nav class="flex flex-wrap gap-x-4 gap-y-1" aria-label="Footer">
+          <RouterLink to="/privacy" class="hover:text-stone-800 dark:hover:text-stone-100"
+            >Privacy</RouterLink
+          >
+          <RouterLink to="/terms" class="hover:text-stone-800 dark:hover:text-stone-100"
+            >Terms</RouterLink
+          >
+          <RouterLink to="/status" class="hover:text-stone-800 dark:hover:text-stone-100"
+            >System status</RouterLink
+          >
+        </nav>
       </div>
     </footer>
   </div>

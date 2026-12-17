@@ -1,28 +1,10 @@
 <script setup lang="ts">
-import { FileStack, Smartphone, LoaderCircle, Target } from '@lucide/vue'
+import { LoaderCircle } from '@lucide/vue'
 import AccountCard from '@/components/AccountCard.vue'
 import PhoneSignIn from '@/components/PhoneSignIn.vue'
 import { useAuth } from '@/lib/auth'
 
 const { state } = useAuth()
-
-const features = [
-  {
-    icon: Target,
-    title: 'Focus on what you miss',
-    body: 'Cards you get wrong come first next time, until you get them right.',
-  },
-  {
-    icon: FileStack,
-    title: 'Plain and simple',
-    body: 'A question on the front, the answer on the back. Export your cards any time.',
-  },
-  {
-    icon: Smartphone,
-    title: 'Study anywhere',
-    body: 'Sign in with your phone number and pick up where you left off.',
-  },
-]
 </script>
 
 <template>
@@ -63,20 +45,46 @@ const features = [
       </div>
     </section>
 
-    <section class="mt-20 grid gap-4 sm:mt-24 sm:grid-cols-3" aria-label="Features">
-      <article
-        v-for="f in features"
-        :key="f.title"
-        class="rounded-2xl border border-butter-100 bg-white/60 p-5 dark:border-stone-800 dark:bg-stone-900/50"
+    <!-- What studying looks like: the same screen on a laptop and on a phone -->
+    <section class="relative mt-16 mb-10 sm:mt-24" aria-label="Mochi on a laptop and a phone">
+      <figure
+        class="w-full overflow-hidden rounded-2xl border border-butter-200 bg-white shadow-xl shadow-butter-900/5 sm:w-[86%] dark:border-stone-800 dark:bg-stone-900 dark:shadow-black/30"
       >
-        <span
-          class="flex size-10 items-center justify-center rounded-xl bg-butter-100 text-butter-700 dark:bg-butter-400/10 dark:text-butter-300"
+        <div
+          class="flex items-center gap-1.5 border-b border-butter-100 px-4 py-2.5 dark:border-stone-800"
+          aria-hidden="true"
         >
-          <component :is="f.icon" class="size-5" aria-hidden="true" />
-        </span>
-        <h2 class="mt-4 font-semibold">{{ f.title }}</h2>
-        <p class="mt-1 text-sm text-stone-600 dark:text-stone-400">{{ f.body }}</p>
-      </article>
+          <span class="size-2.5 rounded-full bg-stone-200 dark:bg-stone-700" />
+          <span class="size-2.5 rounded-full bg-stone-200 dark:bg-stone-700" />
+          <span class="size-2.5 rounded-full bg-stone-200 dark:bg-stone-700" />
+          <span
+            class="mx-auto rounded-md bg-butter-50 px-3 py-0.5 text-xs text-stone-400 dark:bg-stone-800 dark:text-stone-500"
+            >mochinow.com</span
+          >
+        </div>
+        <img
+          src="/screens/study-desktop.jpg"
+          width="2560"
+          height="1600"
+          alt="Studying in a web browser: the card asks for “Please” in Spanish, with four answers to choose from."
+          class="block h-auto w-full"
+          loading="lazy"
+          decoding="async"
+        />
+      </figure>
+      <figure
+        class="absolute -right-1 -bottom-10 w-[27%] max-w-[15rem] rounded-[1.4rem] border-4 sm:right-0 sm:rounded-[2rem] sm:border-[6px] border-stone-900 bg-stone-900 shadow-2xl sm:w-[24%] dark:border-stone-700"
+      >
+        <img
+          src="/screens/study-phone.jpg"
+          width="780"
+          height="1688"
+          alt="The same study screen on a phone, asking for “The dog”."
+          class="block h-auto w-full rounded-[1.1rem] sm:rounded-[1.6rem]"
+          loading="lazy"
+          decoding="async"
+        />
+      </figure>
     </section>
   </div>
 </template>
