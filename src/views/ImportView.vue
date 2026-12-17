@@ -1,10 +1,13 @@
 <script setup lang="ts">
-// Import a Mochi deck file (.mochi.zip, made by Export) into a workspace: each deck in the file
-// becomes a new deck here (renamed "Name (2)" if the name is taken), with its cards and images.
-// Images are uploaded and checked like any other; a card whose image can't be used is skipped.
+// Import cards into a workspace from a Mochi deck file (.mochi.zip, made by Export), an Anki
+// package (.apkg or .colpkg, lib/ankiImport) or a Quizlet set pasted as text
+// (lib/quizletImport). Each deck becomes a new deck here (renamed "Name (2)" if the name is
+// taken), with its cards and images. Images are uploaded and checked like any other; a card
+// whose image can't be used is skipped.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { unzipSync } from 'fflate'
 import { RouterLink } from 'vue-router'
-import { ArrowLeft, FileUp, Info, Layers, LoaderCircle } from '@lucide/vue'
+import { ArrowLeft, ClipboardPaste, FileUp, Info, Layers, LoaderCircle } from '@lucide/vue'
 import {
   ApiError,
   checkImage,
@@ -31,6 +34,8 @@ import {
   type ImportNote,
 } from '@/lib/deckFile'
 import { ImageError, prepareImage } from '@/lib/images'
+import { isAnkiPackage, readAnkiPackage } from '@/lib/ankiImport'
+import { guessSeparators, parseQuizlet } from '@/lib/quizletImport'
 import { useToast } from '@/lib/toast'
 
 const props = defineProps<{ id: string }>()
@@ -65,6 +70,12 @@ const fileName = ref('')
 const decks = ref<ImportDeck[] | null>(null)
 const fileError = ref('')
 const reading = ref(false)
+/** Anki notes with text in fields past the first two (not imported). */
+const extraFields = ref(0)
+const source = ref<'file' | 'quizlet'>('file')
+
+const NOT_SUPPORTED =
+  'Choose a Mochi deck file (.mochi.zip) or an Anki deck package (.apkg). For Quizlet, use Paste from Quizlet.'
 
 async function onPick(e: Event) {
   const file = (e.target as HTMLInputElement).files?.[0]
@@ -72,9 +83,22 @@ async function onPick(e: Event) {
   if (!file) return
   fileError.value = ''
   decks.value = null
+  extraFields.value = 0
   reading.value = true
   try {
-    decks.value = readDeckFile(new Uint8Array(await file.arrayBuffer()))
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    const names: string[] = []
+    try {
+      unzipSync(bytes, { filter: (f) => (names.push(f.name), false) })
+    } catch {
+      throw new DeckFileError(NOT_SUPPORTED)
+    }
+    if (names.includes('mochi.json')) decks.value = readDeckFile(bytes)
+    else if (isAnkiPackage(names)) {
+      const anki = await readAnkiPackage(bytes)
+      extraFields.value = anki.extraFields
+      decks.value = anki.decks
+    } else throw new DeckFileError(NOT_SUPPORTED)
     fileName.value = file.name
   } catch (err) {
     fileError.value =
@@ -82,6 +106,50 @@ async function onPick(e: Event) {
   } finally {
     reading.value = false
   }
+}
+
+// ------------------------------------------------------------------ pasting from Quizlet
+
+const pasted = ref('')
+const setName = ref('')
+const termSep = ref<'\t' | ',' | 'custom'>('\t')
+const customTerm = ref('')
+const rowSep = ref<'\n' | ';' | 'custom'>('\n')
+const customRow = ref('')
+const reverse = ref(false)
+let separatorsChosen = false
+
+function onPaste() {
+  // Until a separator is picked by hand, follow what the text looks like.
+  if (separatorsChosen) return
+  const guess = guessSeparators(pasted.value)
+  termSep.value = guess.term as '\t' | ','
+  rowSep.value = guess.row as '\n' | ';'
+}
+const quizlet = computed(() =>
+  parseQuizlet(pasted.value, {
+    term: termSep.value === 'custom' ? customTerm.value : termSep.value,
+    row: rowSep.value === 'custom' ? customRow.value || '\n' : rowSep.value,
+  }),
+)
+function usePasted() {
+  if (!quizlet.value.cards.length) return
+  const name = setName.value.trim().slice(0, 100) || 'Quizlet set'
+  decks.value = [
+    {
+      name,
+      description: '',
+      notes: quizlet.value.cards.map((c) => ({
+        style: reverse.value ? 'basic_reversed' : 'basic',
+        front: c.front,
+        back: c.back,
+        tags: [],
+      })),
+    },
+  ]
+  fileName.value = 'Pasted from Quizlet'
+  extraFields.value = 0
+  fileError.value = ''
 }
 
 /** What the import will make: each deck's name here, and its cards that can be saved. */
@@ -220,6 +288,9 @@ async function runImport() {
 
 function startOver() {
   decks.value = null
+  pasted.value = ''
+  setName.value = ''
+  separatorsChosen = false
   result.value = null
   fileError.value = ''
   load()
@@ -341,13 +412,12 @@ const secondary = `${button} border border-butter-300 bg-white text-stone-700 ho
       <!-- Choose and preview -->
       <template v-else>
         <p class="mt-1 text-stone-600 dark:text-stone-400">
-          Add the decks from a Mochi deck file ({{ EXTENSION }}) to this workspace, with their
-          images. Make one with Export on any deck or workspace.
+          Add cards to this workspace from a Mochi deck file, an Anki deck, or a Quizlet set.
         </p>
         <input
           ref="input"
           type="file"
-          :accept="`${EXTENSION},.zip,application/zip`"
+          :accept="`${EXTENSION},.zip,.apkg,.colpkg,application/zip`"
           class="sr-only"
           tabindex="-1"
           aria-hidden="true"
@@ -376,6 +446,11 @@ const secondary = `${button} border border-butter-300 bg-white text-stone-700 ho
               </li>
             </ul>
           </div>
+          <p v-if="extraFields" class="mt-3 flex gap-2 text-sm text-stone-600 dark:text-stone-400">
+            <Info class="mt-0.5 size-4 shrink-0 text-butter-600" aria-hidden="true" />
+            {{ plural(extraFields, 'Anki note has', 'Anki notes have') }} more than two fields. Only
+            the first two come in, as front and back.
+          </p>
           <p
             v-if="totals.unreadable"
             class="mt-3 flex gap-2 text-sm text-stone-600 dark:text-stone-400"
@@ -392,19 +467,167 @@ const secondary = `${button} border border-butter-300 bg-white text-stone-700 ho
             <button type="button" :class="primary" :disabled="!totals.notes" @click="runImport">
               Import {{ plural(totals.cards, 'card', 'cards') }}
             </button>
-            <button type="button" :class="secondary" @click="input?.click()">
+            <button
+              v-if="source === 'quizlet'"
+              type="button"
+              :class="secondary"
+              @click="decks = null"
+            >
+              Edit pasted text
+            </button>
+            <button v-else type="button" :class="secondary" @click="input?.click()">
               Choose another file
             </button>
           </div>
         </div>
 
-        <div v-else class="mt-6">
-          <button type="button" :class="primary" :disabled="reading" @click="input?.click()">
-            <LoaderCircle v-if="reading" class="size-4 animate-spin" aria-hidden="true" />
-            <FileUp v-else class="size-4" aria-hidden="true" />
-            Choose a deck file
-          </button>
-        </div>
+        <template v-else>
+          <div
+            class="mt-6 inline-flex rounded-xl border border-butter-200 bg-white p-1 dark:border-stone-700 dark:bg-stone-900"
+            role="group"
+            aria-label="Import from"
+          >
+            <button
+              v-for="opt in [
+                { value: 'file', label: 'From a file' },
+                { value: 'quizlet', label: 'Paste from Quizlet' },
+              ] as const"
+              :key="opt.value"
+              type="button"
+              :aria-pressed="source === opt.value"
+              class="rounded-lg px-3 py-1.5 text-sm font-medium transition"
+              :class="
+                source === opt.value
+                  ? 'bg-butter-200 text-butter-950 dark:bg-butter-300'
+                  : 'text-stone-600 hover:text-stone-900 dark:text-stone-300 dark:hover:text-white'
+              "
+              @click="source = opt.value"
+            >
+              {{ opt.label }}
+            </button>
+          </div>
+
+          <div v-if="source === 'file'" class="mt-5">
+            <button type="button" :class="primary" :disabled="reading" @click="input?.click()">
+              <LoaderCircle v-if="reading" class="size-4 animate-spin" aria-hidden="true" />
+              <FileUp v-else class="size-4" aria-hidden="true" />
+              {{ reading ? 'Reading file' : 'Choose a file' }}
+            </button>
+            <ul class="mt-4 space-y-2 text-sm text-stone-600 dark:text-stone-400">
+              <li>
+                <span class="font-medium text-stone-800 dark:text-stone-200">Mochi deck file</span>
+                ({{ EXTENSION }}): made with Export on any deck or workspace.
+              </li>
+              <li>
+                <span class="font-medium text-stone-800 dark:text-stone-200">Anki deck</span>
+                (.apkg): in Anki, choose File › Export, then Anki Deck Package with media. Cards
+                come in with their text and images; sounds and review history don't.
+              </li>
+            </ul>
+          </div>
+
+          <div v-else class="mt-5 space-y-4">
+            <p class="text-sm text-stone-600 dark:text-stone-400">
+              In Quizlet, open the set, choose ⋯ › Export, then Copy text, and paste it here.
+              Quizlet doesn't export images.
+            </p>
+            <div>
+              <label for="quizlet-text" class="block text-sm font-medium">Set text</label>
+              <textarea
+                id="quizlet-text"
+                v-model="pasted"
+                rows="8"
+                class="mt-1 w-full rounded-xl border border-stone-300 bg-white px-3 py-2 font-mono text-sm dark:border-stone-700 dark:bg-stone-900"
+                placeholder="hablar&#9;to speak"
+                @input="onPaste"
+              />
+            </div>
+            <div class="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label for="term-sep" class="block text-sm font-medium"
+                  >Between term and definition</label
+                >
+                <select
+                  id="term-sep"
+                  v-model="termSep"
+                  class="mt-1 w-full rounded-xl border border-stone-300 bg-white px-3 py-2 dark:border-stone-700 dark:bg-stone-900"
+                  @change="separatorsChosen = true"
+                >
+                  <option :value="'\t'">Tab</option>
+                  <option value=",">Comma</option>
+                  <option value="custom">Custom</option>
+                </select>
+                <input
+                  v-if="termSep === 'custom'"
+                  v-model="customTerm"
+                  aria-label="Custom separator between term and definition"
+                  class="mt-2 w-full rounded-xl border border-stone-300 bg-white px-3 py-2 dark:border-stone-700 dark:bg-stone-900"
+                />
+              </div>
+              <div>
+                <label for="row-sep" class="block text-sm font-medium">Between cards</label>
+                <select
+                  id="row-sep"
+                  v-model="rowSep"
+                  class="mt-1 w-full rounded-xl border border-stone-300 bg-white px-3 py-2 dark:border-stone-700 dark:bg-stone-900"
+                  @change="separatorsChosen = true"
+                >
+                  <option :value="'\n'">New line</option>
+                  <option value=";">Semicolon</option>
+                  <option value="custom">Custom</option>
+                </select>
+                <input
+                  v-if="rowSep === 'custom'"
+                  v-model="customRow"
+                  aria-label="Custom separator between cards"
+                  class="mt-2 w-full rounded-xl border border-stone-300 bg-white px-3 py-2 dark:border-stone-700 dark:bg-stone-900"
+                />
+              </div>
+            </div>
+            <div>
+              <label for="set-name" class="block text-sm font-medium">Deck name</label>
+              <input
+                id="set-name"
+                v-model="setName"
+                maxlength="100"
+                placeholder="Quizlet set"
+                class="mt-1 w-full rounded-xl border border-stone-300 bg-white px-3 py-2 dark:border-stone-700 dark:bg-stone-900"
+              />
+            </div>
+            <label class="flex gap-3">
+              <input v-model="reverse" type="checkbox" class="mt-1 size-4 accent-butter-500" />
+              <span>
+                <span class="font-medium">Also make reverse cards</span>
+                <span class="block text-sm text-stone-500 dark:text-stone-400">
+                  Each card is also asked definition first.
+                </span>
+              </span>
+            </label>
+            <p
+              v-if="pasted.trim()"
+              class="text-sm text-stone-600 dark:text-stone-400"
+              role="status"
+            >
+              {{ plural(quizlet.cards.length, 'card', 'cards') }} found<template
+                v-if="quizlet.skipped"
+                >; {{ plural(quizlet.skipped, 'line has', 'lines have') }} no term and will be
+                skipped</template
+              >.
+              <template v-if="quizlet.cards[0]">
+                First: “{{ quizlet.cards[0].front }}” → “{{ quizlet.cards[0].back }}”
+              </template>
+            </p>
+            <button
+              type="button"
+              :class="primary"
+              :disabled="!quizlet.cards.length"
+              @click="usePasted"
+            >
+              <ClipboardPaste class="size-4" aria-hidden="true" />
+              Continue
+            </button>
+          </div>
+        </template>
 
         <p v-if="fileError" class="mt-3 text-sm text-rose-600 dark:text-rose-400" role="alert">
           {{ fileError }}
