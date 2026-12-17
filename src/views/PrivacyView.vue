@@ -55,10 +55,21 @@ import LegalPage from '@/components/LegalPage.vue'
       <li>Edit or delete any card, deck or workspace at any time; deleting is permanent.</li>
       <li>Export your cards as a CSV file from any deck or workspace.</li>
       <li>Sign out to remove your session from this browser.</li>
+      <li>
+        To delete your account and everything in it, email
+        <a href="mailto:privacy@mochinow.com">privacy@mochinow.com</a> with the phone number on the
+        account. We may text that number to make sure the request is yours.
+      </li>
     </ul>
 
     <h2>Children</h2>
     <p>Mochi isn't meant for children under 13, and we don't knowingly keep their information.</p>
+
+    <h2>Contact</h2>
+    <p>
+      Questions about your privacy or your data: email
+      <a href="mailto:privacy@mochinow.com">privacy@mochinow.com</a>.
+    </p>
 
     <h2>Changes</h2>
     <p>

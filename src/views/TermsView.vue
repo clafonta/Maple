@@ -52,6 +52,12 @@ import LegalPage from '@/components/LegalPage.vue'
       As far as the law allows, we aren't liable for indirect losses from using Mochi.
     </p>
 
+    <h2>Contact</h2>
+    <p>
+      Questions about these terms: email
+      <a href="mailto:privacy@mochinow.com">privacy@mochinow.com</a>.
+    </p>
+
     <h2>Changes</h2>
     <p>
       We may change Mochi or these terms. If the terms change, we'll update the date at the top;
