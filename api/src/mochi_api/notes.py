@@ -489,3 +489,53 @@ def add_notes(
             batch.put_item(Item=c)
     decks.adjust_card_count(owner_id, workspace_id, deck_id, len(new_cards))
     return len(new_cards)
+
+
+MAX_IMPORT = 50  # notes per import request, to stay well inside the API's time limit
+
+
+def import_notes(
+    owner_id: str, workspace_id: str, deck_id: str, body: dict[str, Any]
+) -> dict[str, int]:
+    """Add up to MAX_IMPORT notes at once (importing a Mochi deck file). Each is checked as for
+    one note, images included; nothing is saved unless all of them pass."""
+    decks.get_deck(owner_id, workspace_id, deck_id)
+    rows = body.get("notes")
+    if not isinstance(rows, list) or not rows or len(rows) > MAX_IMPORT:
+        raise ApiError("invalid_import", 400)
+    contents = [clean_note(row if isinstance(row, dict) else {}) for row in rows]
+    image_ids = [i for content in contents for i in _image_ids(content)]
+    if len(set(image_ids)) != len(image_ids):
+        raise ApiError("invalid_image", 400, "each image can be on one note")
+    for image_id in image_ids:
+        media.keep(owner_id, workspace_id, image_id)
+    now = now_iso()
+    new_notes: list[dict[str, Any]] = []
+    new_cards: list[dict[str, Any]] = []
+    for content in contents:
+        note_id = uuid.uuid4().hex
+        new_notes.append(
+            {
+                "ownerId": owner_id,
+                "noteKey": f"{prefix(workspace_id, deck_id)}{note_id}",
+                "workspaceId": workspace_id,
+                "deckId": deck_id,
+                "noteId": note_id,
+                **_stored(content),
+                "addedAt": order_stamp(),
+                "createdAt": now,
+                "updatedAt": now,
+            }
+        )
+        new_cards += [
+            new_card_item(owner_id, workspace_id, deck_id, note_id, t, now)
+            for t in templates(content)
+        ]
+    with notes_table().batch_writer() as batch:
+        for item in new_notes:
+            batch.put_item(Item=item)
+    with cards_table().batch_writer() as batch:
+        for c in new_cards:
+            batch.put_item(Item=c)
+    decks.adjust_card_count(owner_id, workspace_id, deck_id, len(new_cards))
+    return {"notes": len(new_notes), "cards": len(new_cards)}

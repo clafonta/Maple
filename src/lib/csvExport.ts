@@ -50,7 +50,11 @@ export function fileName(name: string): string {
 
 /** Save text as a file through the browser. A BOM helps Excel read UTF-8. */
 export function download(text: string, name: string, bom = false): void {
-  const blob = new Blob([bom ? '﻿' : '', text], { type: 'text/csv;charset=utf-8' })
+  saveBlob(new Blob([bom ? '﻿' : '', text], { type: 'text/csv;charset=utf-8' }), name)
+}
+
+/** Save a file through the browser. */
+export function saveBlob(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url

@@ -217,6 +217,21 @@ export async function uploadImage(
   if (!res.ok) throw new ApiError('upload_failed', res.status)
 }
 
+/** Add up to 50 notes to a deck at once (importing a deck file). All or nothing. */
+export function importNotes(
+  accessToken: string,
+  workspaceId: string,
+  deckId: string,
+  notes: NoteInput[],
+  fetchImpl: typeof fetch = fetch,
+) {
+  return request<{ notes: number; cards: number }>(
+    `${notesPath(workspaceId, deckId)}/import`,
+    jsonWithToken(accessToken, 'POST', { notes }),
+    fetchImpl,
+  )
+}
+
 /** Have an uploaded image checked for content Mochi doesn't allow. Refused images are deleted
  * (image_not_allowed); only a checked image can be saved on a card. */
 export function checkImage(

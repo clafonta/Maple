@@ -249,6 +249,14 @@ Resources:
             Method: POST
             Auth:
               Authorizer: CognitoJwt
+        ImportNotes:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /workspaces/{workspaceId}/decks/{deckId}/notes/import
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwt
         GetNote:
           Type: HttpApi
           Properties:

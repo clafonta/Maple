@@ -56,7 +56,7 @@ import LegalPage from '@/components/LegalPage.vue'
     <h2>Your choices</h2>
     <ul>
       <li>Edit or delete any card, deck or workspace at any time; deleting is permanent.</li>
-      <li>Export your cards as a CSV file from any deck or workspace.</li>
+      <li>Export your cards, with their images, from any deck or workspace.</li>
       <li>Sign out to remove your session from this browser.</li>
       <li>
         To delete your account and everything in it, email

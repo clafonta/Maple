@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// Export a deck, or every deck in a workspace, as a plain CSV file.
+// Export a deck, or every deck in a workspace: as a Mochi deck file (cards and images, to
+// import into Mochi again or share), or as a plain CSV file (text only, for spreadsheets).
 // Built in the browser from the notes the API already returns.
 import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
@@ -16,7 +17,8 @@ import {
   type Workspace,
 } from '@/lib/api'
 import { authed } from '@/lib/auth'
-import { buildCsv, download, fileName } from '@/lib/csvExport'
+import { buildCsv, download, fileName, saveBlob } from '@/lib/csvExport'
+import { buildDeckFile, deckFileName } from '@/lib/deckFile'
 
 const props = defineProps<{ id: string; deckId?: string }>()
 
@@ -25,8 +27,12 @@ const decks = ref<{ deck: Deck; notes: Note[] }[]>([])
 const loading = ref(true)
 const notFound = ref(false)
 const loadError = ref('')
+const format = ref<'mochi' | 'csv'>('mochi')
 const spreadsheetSafe = ref(false)
 const saved = ref(false)
+const building = ref(false)
+const buildError = ref('')
+const imageProgress = ref({ done: 0, total: 0 })
 
 const backLink = computed(() =>
   props.deckId
@@ -70,8 +76,44 @@ const cardCount = computed(() =>
   decks.value.reduce((n, d) => n + d.notes.reduce((m, note) => m + note.cards.length, 0), 0),
 )
 
-function save() {
-  if (!workspace.value || !noteCount.value) return
+const imageCount = computed(() =>
+  decks.value.reduce(
+    (n, d) => n + d.notes.reduce((m, x) => m + Object.keys(x.images ?? {}).length, 0),
+    0,
+  ),
+)
+const downloadName = computed(() =>
+  format.value === 'mochi' ? deckFileName(fileName(title.value)) : fileName(title.value),
+)
+
+async function fetchImage(url: string): Promise<Blob> {
+  const res = await fetch(url)
+  if (!res.ok) throw new Error(`image ${res.status}`)
+  return res.blob()
+}
+
+async function save() {
+  if (!workspace.value || !noteCount.value || building.value) return
+  saved.value = false
+  buildError.value = ''
+  if (format.value === 'mochi') {
+    building.value = true
+    try {
+      const blob = await buildDeckFile(decks.value, fetchImage, (done, total) => {
+        imageProgress.value = { done, total }
+      })
+      saveBlob(blob, downloadName.value)
+      saved.value = true
+    } catch {
+      buildError.value =
+        "The images couldn't all be downloaded. Check your connection and try again."
+      // Links to images last a few hours: get fresh ones for the next try.
+      load()
+    } finally {
+      building.value = false
+    }
+    return
+  }
   const csv = buildCsv(
     decks.value.map(({ deck, notes }) => ({
       name: deck.name,
@@ -124,15 +166,46 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
         {{ noteCount.toLocaleString() }} {{ noteCount === 1 ? 'note' : 'notes' }} ({{
           cardCount.toLocaleString()
         }}
-        {{ cardCount === 1 ? 'card' : 'cards' }})
-        <template v-if="!deckId">
-          from {{ decks.length }} {{ decks.length === 1 ? 'deck' : 'decks' }}
-        </template>
-        as a CSV file, one row per note.
+        {{ cardCount === 1 ? 'card' : 'cards' }})<template v-if="!deckId">
+          from {{ decks.length }} {{ decks.length === 1 ? 'deck' : 'decks' }}</template
+        ><template v-if="imageCount">
+          with {{ imageCount }} {{ imageCount === 1 ? 'image' : 'images' }}</template
+        >.
       </p>
 
-      <div
+      <fieldset
         class="mt-6 space-y-4 rounded-2xl border border-butter-200 bg-white/80 p-5 dark:border-stone-800 dark:bg-stone-900/70"
+      >
+        <legend class="sr-only">File type</legend>
+        <label class="flex gap-3">
+          <input
+            v-model="format"
+            type="radio"
+            value="mochi"
+            class="mt-1 size-4 accent-butter-500"
+          />
+          <span>
+            <span class="font-medium">Mochi deck file</span>
+            <span class="block text-sm text-stone-500 dark:text-stone-400">
+              Cards and images in one file. Import it into any Mochi workspace, or share it with
+              someone who uses Mochi.
+            </span>
+          </span>
+        </label>
+        <label class="flex gap-3">
+          <input v-model="format" type="radio" value="csv" class="mt-1 size-4 accent-butter-500" />
+          <span>
+            <span class="font-medium">CSV</span>
+            <span class="block text-sm text-stone-500 dark:text-stone-400">
+              Text only, one row per note, for spreadsheets. Images aren't included.
+            </span>
+          </span>
+        </label>
+      </fieldset>
+
+      <div
+        v-if="format === 'csv'"
+        class="mt-4 rounded-2xl border border-butter-200 bg-white/80 p-5 dark:border-stone-800 dark:bg-stone-900/70"
       >
         <label class="flex gap-3">
           <input v-model="spreadsheetSafe" type="checkbox" class="mt-1 size-4 accent-butter-500" />
@@ -148,18 +221,25 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
 
       <p class="mt-4 flex gap-2 text-sm text-stone-600 dark:text-stone-400">
         <Info class="mt-0.5 size-4 shrink-0 text-butter-600" aria-hidden="true" />
-        <span> Columns: deck, front, back and tags. Which cards need work isn't included. </span>
+        <span v-if="format === 'csv'">
+          Columns: deck, front, back and tags. Which cards need work isn't included.
+        </span>
+        <span v-else>Which cards need work isn't included.</span>
       </p>
 
       <div class="mt-6 flex flex-wrap items-center gap-3">
         <button
           type="button"
-          :disabled="!noteCount"
+          :disabled="!noteCount || building"
           class="inline-flex items-center gap-2 rounded-xl bg-butter-400 px-4 py-2.5 font-semibold text-butter-950 shadow-sm transition hover:bg-butter-300 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-butter-300 dark:hover:bg-butter-200"
           @click="save"
         >
-          <Download class="size-4" aria-hidden="true" />
-          Download {{ fileName(title) }}
+          <LoaderCircle v-if="building" class="size-4 animate-spin" aria-hidden="true" />
+          <Download v-else class="size-4" aria-hidden="true" />
+          <template v-if="building && imageProgress.total">
+            Adding images {{ imageProgress.done }} of {{ imageProgress.total }}
+          </template>
+          <template v-else>Download {{ downloadName }}</template>
         </button>
         <span v-if="!noteCount" class="text-sm text-stone-500">There are no cards to export.</span>
         <span
@@ -168,6 +248,9 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
           role="status"
         >
           Saved to your downloads.
+        </span>
+        <span v-else-if="buildError" class="text-sm text-rose-600 dark:text-rose-400" role="alert">
+          {{ buildError }}
         </span>
       </div>
     </div>

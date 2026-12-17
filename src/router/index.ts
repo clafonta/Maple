@@ -57,6 +57,13 @@ const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
+      path: '/workspaces/:id/import',
+      name: 'workspace-import',
+      component: () => import('@/views/ImportView.vue'),
+      props: true,
+      meta: { requiresAuth: true },
+    },
+    {
       path: '/workspaces/:id/decks/:deckId/export',
       name: 'deck-export',
       component: () => import('@/views/ExportView.vue'),

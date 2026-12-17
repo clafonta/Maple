@@ -211,6 +211,12 @@ def create_note(event: Event, workspace_id: str, deck_id: str) -> Response:
     return json_response(201, {"note": note})
 
 
+def import_notes(event: Event, workspace_id: str, deck_id: str) -> Response:
+    owner = user_id(event)
+    added = notes.import_notes(owner, workspace_id, deck_id, json_body(event))
+    return json_response(201, added)
+
+
 def get_note(event: Event, workspace_id: str, deck_id: str, note_id: str) -> Response:
     note = notes.get_note(user_id(event), workspace_id, deck_id, note_id)
     return json_response(200, {"note": note})
@@ -284,6 +290,7 @@ _DECK = r"^/workspaces/(?P<workspace_id>[^/]+)/decks/(?P<deck_id>[^/]+)"
 PATTERN_ROUTES += [
     ("GET", re.compile(_DECK + r"/notes$"), list_notes),
     ("POST", re.compile(_DECK + r"/notes$"), create_note),
+    ("POST", re.compile(_DECK + r"/notes/import$"), import_notes),
     ("GET", re.compile(_DECK + r"/notes/(?P<note_id>[^/]+)$"), get_note),
     ("PATCH", re.compile(_DECK + r"/notes/(?P<note_id>[^/]+)$"), update_note),
     ("DELETE", re.compile(_DECK + r"/notes/(?P<note_id>[^/]+)$"), delete_note),

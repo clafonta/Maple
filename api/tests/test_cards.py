@@ -534,4 +534,3 @@ def test_add_notes_in_bulk(deck):
     assert made == 2 and deck_count(base) == 2
     listed = call("GET", f"{base}/notes")[1]["notes"]
     assert sorted(n["fields"]["front"] for n in listed) == ["dos", "uno"]
-    assert call("POST", f"{base}/notes/import", {"notes": []})[0] == 404  # no import route
