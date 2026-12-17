@@ -22,7 +22,7 @@ import LegalPage from '@/components/LegalPage.vue'
         images you add to them), and, for each card, how often you've missed it, so Study can show
         those cards first. Images are private to your account and are deleted with their card. When
         you upload an image, Amazon Rekognition (an AWS service) checks it for content Mochi doesn't
-        allow.
+        allow. AWS doesn't keep the images it checks or use them to improve its services.
       </li>
       <li>
         <strong>In your browser:</strong> your sign-in session and a few settings (light or dark
