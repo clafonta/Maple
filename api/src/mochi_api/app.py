@@ -21,6 +21,7 @@ from mochi_api import (
     auth,
     decks,
     grading,
+    media,
     notes,
     starter,
     study,
@@ -161,6 +162,13 @@ def set_repetition(event: Event, workspace_id: str) -> Response:
     return json_response(200, {"workspace": workspace, "updated": updated})
 
 
+def create_image_upload(event: Event, workspace_id: str) -> Response:
+    owner = user_id(event)
+    workspaces.get_workspace(owner, workspace_id)
+    upload = media.new_upload(owner, workspace_id, json_body(event).get("type"))
+    return json_response(201, {"upload": upload})
+
+
 def delete_workspace(event: Event, workspace_id: str) -> Response:
     deleted = notes.delete_workspace(user_id(event), workspace_id)
     return json_response(200, {"status": "deleted", **deleted})
@@ -245,6 +253,7 @@ PATTERN_ROUTES: list[tuple[str, re.Pattern[str], Callable[..., Response]]] = [
     ("PATCH", re.compile(r"^/workspaces/(?P<workspace_id>[^/]+)$"), rename_workspace),
     ("DELETE", re.compile(r"^/workspaces/(?P<workspace_id>[^/]+)$"), delete_workspace),
     ("PUT", re.compile(r"^/workspaces/(?P<workspace_id>[^/]+)/repetition$"), set_repetition),
+    ("POST", re.compile(r"^/workspaces/(?P<workspace_id>[^/]+)/images$"), create_image_upload),
     ("GET", re.compile(r"^/workspaces/(?P<workspace_id>[^/]+)/decks$"), list_decks),
     ("POST", re.compile(r"^/workspaces/(?P<workspace_id>[^/]+)/decks$"), create_deck),
     (

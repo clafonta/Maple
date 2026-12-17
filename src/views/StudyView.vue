@@ -124,7 +124,9 @@ const addCardLink = computed(() => ({
 }))
 const card = computed(() => (phase.value === 'studying' ? (queue.value[0] ?? null) : null))
 const faces = computed(() =>
-  card.value ? cardFaces(card.value.fields, card.value.template, card.value.style) : null,
+  card.value
+    ? cardFaces(card.value.fields, card.value.template, card.value.style, card.value.images)
+    : null,
 )
 const choices = computed(() => card.value?.choices ?? null)
 
@@ -622,10 +624,18 @@ watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
                     >Needs work</span
                   >
                 </div>
-                <div class="flex min-h-0 flex-1 overflow-y-auto px-6 py-4">
+                <div class="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 py-4">
+                  <img
+                    v-if="faces.questionImage"
+                    :src="faces.questionImage"
+                    alt="The question's image"
+                    class="mx-auto mt-auto min-h-0 w-auto max-w-full shrink object-contain"
+                    :class="faces.question.length ? 'mb-4 max-h-[60%]' : 'mb-auto max-h-full'"
+                  />
                   <p
-                    class="m-auto text-center font-medium break-words whitespace-pre-wrap text-stone-900 dark:text-stone-50"
-                    :class="textSize(faces.question)"
+                    v-if="faces.question.length || !faces.questionImage"
+                    class="mx-auto text-center font-medium break-words whitespace-pre-wrap text-stone-900 dark:text-stone-50"
+                    :class="[textSize(faces.question), faces.questionImage ? 'mb-auto' : 'my-auto']"
                   >
                     <template v-if="faces.question.length">
                       <span
@@ -672,6 +682,12 @@ watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
                   <div class="m-auto w-full">
                     <!-- Cloze: the full text, the hidden words highlighted -->
                     <template v-if="faces.cloze">
+                      <img
+                        v-if="faces.questionImage"
+                        :src="faces.questionImage"
+                        alt="The question's image"
+                        class="mx-auto mb-4 max-h-32 w-auto object-contain"
+                      />
                       <p
                         class="font-medium break-words whitespace-pre-wrap text-stone-900 dark:text-stone-50"
                         :class="textSize(faces.answer)"
@@ -689,16 +705,35 @@ watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
                       >
                         {{ faces.extra }}
                       </p>
+                      <img
+                        v-if="faces.answerImage"
+                        :src="faces.answerImage"
+                        alt="The answer's image"
+                        class="mx-auto mt-4 max-h-40 w-auto object-contain"
+                      />
                     </template>
                     <!-- Front/back: the question small, the answer large -->
                     <template v-else>
+                      <img
+                        v-if="faces.questionImage"
+                        :src="faces.questionImage"
+                        alt="The question's image"
+                        class="mx-auto mb-2 max-h-16 w-auto object-contain"
+                      />
                       <p
                         class="text-base break-words whitespace-pre-wrap text-stone-500 dark:text-stone-400"
                       >
                         <span v-for="(part, i) in faces.question" :key="i">{{ part.text }}</span>
                       </p>
                       <div class="mx-auto my-4 h-px w-16 bg-sky-200 dark:bg-sky-900" />
+                      <img
+                        v-if="faces.answerImage"
+                        :src="faces.answerImage"
+                        alt="The answer's image"
+                        class="mx-auto mb-3 max-h-44 w-auto object-contain"
+                      />
                       <p
+                        v-if="faces.answer.length || !faces.answerImage"
                         class="font-semibold break-words whitespace-pre-wrap text-stone-900 dark:text-stone-50"
                         :class="textSize(faces.answer)"
                       >

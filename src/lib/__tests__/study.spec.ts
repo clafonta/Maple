@@ -26,6 +26,7 @@ function note(front: string, back = '', style: CardStyle = 'basic'): Note {
     deckId: 'd',
     style,
     fields: { front, back },
+    images: {},
     tags: [],
     cards: templates.map((t) => ({
       id: `${id}-${t}`,

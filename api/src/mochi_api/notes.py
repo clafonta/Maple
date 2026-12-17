@@ -1,6 +1,7 @@
 """Notes and the cards they make.
 
-A note holds the fields (Front, Back), tags and a card style; the style decides its cards:
+A note holds the fields (Front, Back, and an optional image for each side: frontImage and
+backImage, see media.py), tags and a card style; the style decides its cards:
   basic           -> card 0: Front, then Back
   basic_reversed  -> card 0 as above, plus card 1: Back, then Front
   cloze           -> Front is the text with {{c1::...}} deletions and Back is "Back Extra";
@@ -27,7 +28,7 @@ from typing import Any
 
 from boto3.dynamodb.conditions import Key
 
-from mochi_api import cloze, decks, workspaces
+from mochi_api import cloze, decks, media, workspaces
 from mochi_api.accounts import now_iso
 from mochi_api.errors import ApiError
 
@@ -106,17 +107,38 @@ def clean_tags(raw: Any) -> list[str]:
     return tags
 
 
+IMAGE_FIELDS = ("frontImage", "backImage")
+
+
+def clean_image(raw: Any) -> str | None:
+    """An image id (media.py), or None for no image."""
+    if raw in (None, ""):
+        return None
+    if not isinstance(raw, str) or not _ID.match(raw):
+        raise ApiError("invalid_image", 400)
+    return raw
+
+
 def clean_note(body: dict[str, Any], current: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Validated note content from a request body (on update, missing keys keep their value)."""
+    """Validated note content from a request body (on update, missing keys keep their value).
+    frontImage and backImage are None when the side has no image."""
     cur = current or {}
     style = clean_style(body.get("style", cur.get("style", "basic")))
     fields = body.get("fields") or {}
     if not isinstance(fields, dict):
         raise ApiError("invalid_request", 400, "fields must be an object")
-    front = clean_field(fields.get("front", cur.get("front")), "front", required=True)
+    images = {f: clean_image(fields.get(f, cur.get(f))) for f in IMAGE_FIELDS}
+    # A side needs text or an image; cloze text always needs its deletions.
+    front = clean_field(
+        fields.get("front", cur.get("front")),
+        "front",
+        required=style == "cloze" or not images["frontImage"],
+    )
     # The reversed card asks with the Back, so it needs one.
     back = clean_field(
-        fields.get("back", cur.get("back")), "back", required=style == "basic_reversed"
+        fields.get("back", cur.get("back")),
+        "back",
+        required=style == "basic_reversed" and not images["backImage"],
     )
     if style == "cloze":
         nums = cloze.numbers(front)
@@ -127,7 +149,16 @@ def clean_note(body: dict[str, Any], current: dict[str, Any] | None = None) -> d
         if not all(cloze.answer(front, n) for n in nums):
             raise ApiError("empty_cloze", 400)
     tags = clean_tags(body["tags"]) if "tags" in body else cur.get("tags", [])
-    return {"style": style, "front": front, "back": back, "tags": tags}
+    return {"style": style, "front": front, "back": back, "tags": tags, **images}
+
+
+def _stored(content: dict[str, Any]) -> dict[str, Any]:
+    """Note content as stored: sides without an image have no image attribute."""
+    return {k: v for k, v in content.items() if not (k in IMAGE_FIELDS and v is None)}
+
+
+def _image_ids(item: dict[str, Any]) -> list[str]:
+    return [item[f] for f in IMAGE_FIELDS if item.get(f)]
 
 
 def templates(content: dict[str, Any]) -> list[int]:
@@ -179,11 +210,18 @@ def public_card(item: dict[str, Any]) -> dict[str, Any]:
 
 
 def public_note(item: dict[str, Any], card_items: list[dict[str, Any]]) -> dict[str, Any]:
+    fields: dict[str, Any] = {"front": item["front"], "back": item.get("back", "")}
+    images: dict[str, str] = {}
+    for f, side in (("frontImage", "front"), ("backImage", "back")):
+        if item.get(f):
+            fields[f] = item[f]
+            images[side] = media.url(item["ownerId"], item["workspaceId"], item[f])
     return {
         "id": item["noteId"],
         "deckId": item["deckId"],
         "style": item["style"],
-        "fields": {"front": item["front"], "back": item.get("back", "")},
+        "fields": fields,
+        "images": images,
         "tags": list(item.get("tags", [])),
         "cards": [public_card(c) for c in sorted(card_items, key=lambda c: int(c["template"]))],
         "createdAt": item["createdAt"],
@@ -272,6 +310,8 @@ def create_note(
 ) -> dict[str, Any]:
     decks.get_deck(owner_id, workspace_id, deck_id)
     content = clean_note(body)
+    for image_id in _image_ids(content):
+        media.keep(owner_id, workspace_id, image_id)
     now = now_iso()
     note_id = uuid.uuid4().hex
     item = {
@@ -280,7 +320,7 @@ def create_note(
         "workspaceId": workspace_id,
         "deckId": deck_id,
         "noteId": note_id,
-        **content,
+        **_stored(content),
         "addedAt": order_stamp(),  # sub-second, for a stable newest-first list
         "createdAt": now,
         "updatedAt": now,
@@ -304,27 +344,40 @@ def update_note(
     valid_note_id(note_id)
     current = _note_item(owner_id, workspace_id, deck_id, note_id)
     content = clean_note(body, current)
+    old_images = set(_image_ids(current))
+    for image_id in _image_ids(content):
+        if image_id not in old_images:
+            media.keep(owner_id, workspace_id, image_id)
     now = now_iso()
+    names = {"#s": "style", "#f": "front", "#b": "back", "#t": "tags", "#u": "updatedAt"}
+    values = {
+        ":s": content["style"],
+        ":f": content["front"],
+        ":b": content["back"],
+        ":t": content["tags"],
+        ":now": now,
+    }
+    sets = ["#s = :s", "#f = :f", "#b = :b", "#t = :t", "#u = :now"]
+    removes = []
+    for f in IMAGE_FIELDS:
+        names[f"#{f}"] = f
+        if content[f]:
+            sets.append(f"#{f} = :{f}")
+            values[f":{f}"] = content[f]
+        else:
+            removes.append(f"#{f}")
     res = notes_table().update_item(
         Key={"ownerId": owner_id, "noteKey": current["noteKey"]},
         # Placeholders for every name: "back" is a DynamoDB reserved word.
-        UpdateExpression="SET #s = :s, #f = :f, #b = :b, #t = :t, #u = :now",
-        ExpressionAttributeNames={
-            "#s": "style",
-            "#f": "front",
-            "#b": "back",
-            "#t": "tags",
-            "#u": "updatedAt",
-        },
-        ExpressionAttributeValues={
-            ":s": content["style"],
-            ":f": content["front"],
-            ":b": content["back"],
-            ":t": content["tags"],
-            ":now": now,
-        },
+        UpdateExpression="SET "
+        + ", ".join(sets)
+        + (" REMOVE " + ", ".join(removes) if removes else ""),
+        ExpressionAttributeNames=names,
+        ExpressionAttributeValues=values,
         ReturnValues="ALL_NEW",
     )
+    # Images taken off the note go too.
+    media.delete(owner_id, workspace_id, sorted(old_images - set(_image_ids(content))))
     card_items = _note_cards(owner_id, workspace_id, deck_id, note_id)
     wanted = set(templates(content))
     if (current["style"] == "cloze") != (content["style"] == "cloze"):
@@ -361,6 +414,7 @@ def delete_note(owner_id: str, workspace_id: str, deck_id: str, note_id: str) ->
             batch.delete_item(Key={"ownerId": owner_id, "cardKey": c["cardKey"]})
     _delete_reviews(owner_id, f"{prefix(workspace_id, deck_id)}{note_id}#")
     notes_table().delete_item(Key={"ownerId": owner_id, "noteKey": item["noteKey"]})
+    media.delete(owner_id, workspace_id, _image_ids(item))
     decks.adjust_card_count(owner_id, workspace_id, deck_id, -len(card_items))
 
 
@@ -381,7 +435,7 @@ def _delete_prefix(tbl, owner_id: str, key_name: str, key_prefix: str) -> int:
 
 
 def delete_workspace(owner_id: str, workspace_id: str) -> dict[str, int]:
-    """Delete a workspace and everything in it: decks, notes, cards and old review history.
+    """Delete a workspace and everything in it: decks, notes, cards, images and old review history.
     Contents go first and the workspace last, so if this stops partway the workspace is still
     listed and deleting it again finishes the job. Returns how many decks and cards went."""
     workspaces.get_workspace(owner_id, workspace_id)
@@ -390,6 +444,7 @@ def delete_workspace(owner_id: str, workspace_id: str) -> dict[str, int]:
     _delete_prefix(notes_table(), owner_id, "noteKey", ws_prefix)
     _delete_prefix(reviews_table(), owner_id, "logKey", ws_prefix)
     deck_count = _delete_prefix(decks.table(), owner_id, "deckKey", ws_prefix)
+    media.delete_workspace(owner_id, workspace_id)
     workspaces.table().delete_item(Key={"ownerId": owner_id, "workspaceId": workspace_id})
     return {"decks": deck_count, "cards": cards}
 
@@ -416,7 +471,7 @@ def add_notes(
                 "workspaceId": workspace_id,
                 "deckId": deck_id,
                 "noteId": note_id,
-                **content,
+                **_stored(content),
                 "addedAt": order_stamp(),
                 "createdAt": now,
                 "updatedAt": now,

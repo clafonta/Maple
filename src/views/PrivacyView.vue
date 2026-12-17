@@ -18,8 +18,9 @@ import LegalPage from '@/components/LegalPage.vue'
         when you joined and last signed in.
       </li>
       <li>
-        <strong>What you make in Mochi:</strong> your workspaces, decks and cards, and, for each
-        card, how often you've missed it, so Study can show those cards first.
+        <strong>What you make in Mochi:</strong> your workspaces, decks and cards (including any
+        images you add to them), and, for each card, how often you've missed it, so Study can show
+        those cards first. Images are private to your account and are deleted with their card.
       </li>
       <li>
         <strong>In your browser:</strong> your sign-in session and a few settings (light or dark

@@ -76,6 +76,7 @@ Resources:
           NOTES_TABLE: !Ref NotesTable
           CARDS_TABLE: !Ref CardsTable
           REVIEWS_TABLE: !Ref ReviewsTable
+          MEDIA_BUCKET: !Ref MediaBucket
           GRADER_MODEL: us.anthropic.claude-haiku-4-5-20251001-v1:0
       Policies:
         - DynamoDBCrudPolicy:
@@ -91,6 +92,21 @@ Resources:
         - DynamoDBCrudPolicy:
             TableName: !Ref ReviewsTable
         - Statement:
+            # Card images: sign uploads (PutObject, with its tag) and links (GetObject), keep
+            # saved images (DeleteObjectTagging), and delete them with their note or workspace.
+            - Sid: CardImages
+              Effect: Allow
+              Action:
+                - s3:PutObject
+                - s3:PutObjectTagging
+                - s3:GetObject
+                - s3:DeleteObject
+                - s3:DeleteObjectTagging
+              Resource: !Sub arn:${AWS::Partition}:s3:::mochi-media-${Environment}-${AWS::AccountId}/img/*
+            - Sid: ListCardImages
+              Effect: Allow
+              Action: s3:ListBucket
+              Resource: !Sub arn:${AWS::Partition}:s3:::mochi-media-${Environment}-${AWS::AccountId}
             - Sid: ReadAppClientSecret
               Effect: Allow
               Action: cognito-idp:DescribeUserPoolClient
@@ -153,6 +169,14 @@ Resources:
             ApiId: !Ref HttpApi
             Path: /workspaces/{workspaceId}/repetition
             Method: PUT
+            Auth:
+              Authorizer: CognitoJwt
+        CreateImageUpload:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /workspaces/{workspaceId}/images
+            Method: POST
             Auth:
               Authorizer: CognitoJwt
         DeleteWorkspace:
@@ -273,6 +297,63 @@ Resources:
       RetentionInDays: 30
 
   # ---------------------------------------------------------------- Accounts
+
+  # ---------------------------------------------------------------- card images
+
+  # Private: the browser uploads with signed forms and shows images through signed links
+  # (api/src/mochi_api/media.py). Uploads start tagged state=pending and are deleted after a
+  # day unless a note saves them.
+  MediaBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub mochi-media-${Environment}-${AWS::AccountId}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins: !Ref AllowedOrigins
+            AllowedMethods: [POST, GET]
+            AllowedHeaders: ["*"]
+            MaxAge: 3000
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-unsaved-uploads
+            Status: Enabled
+            TagFilters:
+              - Key: state
+                Value: pending
+            ExpirationInDays: 1
+          - Id: clean-up-incomplete-uploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+
+  MediaBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref MediaBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource: [!GetAtt MediaBucket.Arn, !Sub "${MediaBucket.Arn}/*"]
+            Condition:
+              Bool: { aws:SecureTransport: "false" }
 
   AccountsTable:
     Type: AWS::DynamoDB::Table
@@ -612,3 +693,5 @@ Outputs:
     Value: !Ref WorkspacesTable
   DecksTableName:
     Value: !Ref DecksTable
+  MediaBucketName:
+    Value: !Ref MediaBucket

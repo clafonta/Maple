@@ -86,6 +86,7 @@ export function studyDeck(notes: Note[], rng: Rng = Math.random, weakOnly = fals
       ...c,
       style: note.style,
       fields: note.fields,
+      images: note.images ?? {},
       tags: note.tags,
       choices: cardChoices(note, c.template, notes, rng),
     })),

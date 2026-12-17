@@ -1,6 +1,6 @@
 // How notes turn into cards on screen, matching api/src/mochi_api/notes.py.
 
-import type { CardStyle, NoteFields } from './api'
+import type { CardStyle, NoteFields, NoteImages } from './api'
 
 /** A run of card text; cloze deletions are marked so they can be styled. */
 export interface TextPart {
@@ -20,6 +20,9 @@ export interface CardFaces {
   extra: string
   /** The text to recall, for checking typed and chosen answers. */
   answerText: string
+  /** Links to images shown with the question and with the answer. */
+  questionImage?: string
+  answerImage?: string
 }
 
 export const STYLE_LABELS: Record<CardStyle, string> = {
@@ -83,7 +86,12 @@ const plainText = (text: string): TextPart[] => (text ? [{ text }] : [])
  * Front/back cards: template 0 asks with the Front, template 1 (reversed notes) with the
  * Back. Cloze cards: template N - 1 hides deletion cN.
  */
-export function cardFaces(fields: NoteFields, template: number, style: CardStyle): CardFaces {
+export function cardFaces(
+  fields: NoteFields,
+  template: number,
+  style: CardStyle,
+  images: NoteImages = {},
+): CardFaces {
   if (style === 'cloze') {
     const n = template + 1
     return {
@@ -92,10 +100,21 @@ export function cardFaces(fields: NoteFields, template: number, style: CardStyle
       cloze: true,
       extra: fields.back,
       answerText: clozeAnswer(fields.front, n),
+      questionImage: images.front,
+      answerImage: images.back,
     }
   }
-  const [q, a] = template === 1 ? [fields.back, fields.front] : [fields.front, fields.back]
-  return { question: plainText(q), answer: plainText(a), cloze: false, extra: '', answerText: a }
+  const reversed = template === 1
+  const [q, a] = reversed ? [fields.back, fields.front] : [fields.front, fields.back]
+  return {
+    question: plainText(q),
+    answer: plainText(a),
+    cloze: false,
+    extra: '',
+    answerText: a,
+    questionImage: reversed ? images.back : images.front,
+    answerImage: reversed ? images.front : images.back,
+  }
 }
 
 /** The templates a note makes, matching notes.templates() in the API. */

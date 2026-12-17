@@ -7,6 +7,7 @@ const note = (over: Partial<Note>): Note => ({
   deckId: 'd',
   style: 'basic',
   fields: { front: 'hablar', back: 'to speak' },
+  images: {},
   tags: [],
   cards: [],
   createdAt: '',

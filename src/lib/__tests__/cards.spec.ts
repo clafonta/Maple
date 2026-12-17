@@ -62,3 +62,22 @@ it('parseTags splits on whitespace and drops duplicates ignoring case', () => {
   expect(parseTags('  verbs  food Verbs\nirregular ')).toEqual(['verbs', 'food', 'irregular'])
   expect(parseTags('')).toEqual([])
 })
+
+describe('cardFaces with images', () => {
+  const images = { front: 'https://img/flag', back: 'https://img/map' }
+  it('puts the front image with the question and the back image with the answer', () => {
+    const f = cardFaces({ front: '', back: 'France' }, 0, 'basic', images)
+    expect([f.questionImage, f.answerImage]).toEqual([images.front, images.back])
+    expect(f.answerText).toBe('France')
+  })
+  it('swaps them on the reverse card', () => {
+    const f = cardFaces({ front: '', back: 'France' }, 1, 'basic_reversed', images)
+    expect([f.questionImage, f.answerImage]).toEqual([images.back, images.front])
+    // The reverse asks with "France" and the answer is only an image: nothing to type or pick.
+    expect(f.answerText).toBe('')
+  })
+  it('works without images', () => {
+    const f = cardFaces({ front: 'a', back: 'b' }, 0, 'basic')
+    expect([f.questionImage, f.answerImage]).toEqual([undefined, undefined])
+  })
+})

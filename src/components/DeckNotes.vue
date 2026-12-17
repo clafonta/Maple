@@ -155,11 +155,21 @@ watch(() => [props.workspaceId, props.deckId], load, { immediate: true })
             :to="{ name: 'note-edit', params: { id: workspaceId, deckId, noteId: note.id } }"
             class="grid gap-x-6 gap-y-1 px-4 py-3.5 transition hover:bg-butter-50 focus-visible:bg-butter-50 focus-visible:outline-none sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_minmax(0,2fr)] dark:hover:bg-stone-800/60 dark:focus-visible:bg-stone-800/60"
           >
-            <span class="truncate font-medium">{{
-              note.style === 'cloze' ? clozePlain(note.fields.front) : note.fields.front
-            }}</span>
+            <span class="flex min-w-0 items-center gap-2.5">
+              <img
+                v-if="note.images?.front || note.images?.back"
+                :src="note.images.front ?? note.images.back"
+                alt=""
+                loading="lazy"
+                class="size-9 shrink-0 rounded-md border border-stone-200 bg-stone-50 object-contain dark:border-stone-700 dark:bg-stone-800"
+              />
+              <span class="truncate font-medium">{{
+                (note.style === 'cloze' ? clozePlain(note.fields.front) : note.fields.front) ||
+                (note.images?.front ? 'Image' : '')
+              }}</span>
+            </span>
             <span class="truncate text-stone-600 dark:text-stone-400">
-              {{ note.fields.back || '—' }}
+              {{ note.fields.back || (note.images?.back ? 'Image' : '—') }}
             </span>
             <span class="flex flex-wrap items-center gap-1.5 sm:justify-end">
               <span

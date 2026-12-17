@@ -7,7 +7,7 @@ import boto3
 import pytest
 from moto import mock_aws
 
-from mochi_api import accounts, app, decks, notes, starter, study, workspaces
+from mochi_api import accounts, app, decks, media, notes, starter, study, workspaces
 
 
 def _table(ddb, name, sk, gsis=()):
@@ -57,6 +57,7 @@ def aws(monkeypatch):
         ("CARDS_TABLE", "cards"),
         ("REVIEWS_TABLE", "reviews"),
         ("ACCOUNTS_TABLE", "accounts"),
+        ("MEDIA_BUCKET", "media"),
     ]:
         monkeypatch.setenv(env, name)
     caches = [
@@ -66,10 +67,12 @@ def aws(monkeypatch):
         notes.cards_table,
         notes.reviews_table,
         accounts.table,
+        media.s3,
     ]
     for c in caches:
         c.cache_clear()
     with mock_aws():
+        boto3.client("s3").create_bucket(Bucket="media")
         ddb = boto3.client("dynamodb")
         _table(ddb, "ws", "workspaceId")
         _table(ddb, "decks", "deckKey")

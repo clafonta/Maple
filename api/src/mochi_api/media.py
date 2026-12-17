@@ -1,0 +1,104 @@
+"""Card images, in a private S3 bucket (one per environment).
+
+A note can have one image per side (frontImage, backImage: image ids). Images live at
+  img/<owner>/<workspace>/<image id>
+so every key is scoped to the signed-in user, and deleting a workspace deletes its folder.
+
+Uploading: the browser asks for an upload (new_upload), then posts the file straight to S3
+with the signed form, which only accepts an image of one of TYPES, up to MAX_BYTES, tagged
+state=pending. Saving a note with the image clears the tag (keep). The bucket's lifecycle
+rule deletes pending images after a day, so uploads that were never saved clean themselves up.
+
+Showing: notes carry short-lived signed links (url), so only their owner can see them.
+"""
+
+from __future__ import annotations
+
+import os
+import uuid
+from functools import cache
+from typing import Any
+
+from botocore.exceptions import ClientError
+
+from mochi_api.errors import ApiError
+
+TYPES = ("image/webp", "image/png", "image/jpeg")
+MAX_BYTES = 2_000_000
+UPLOAD_TTL = 600  # seconds to start the upload
+URL_TTL = 6 * 3600  # how long a link to an image works
+PENDING = "<Tagging><TagSet><Tag><Key>state</Key><Value>pending</Value></Tag></TagSet></Tagging>"
+CACHE = "private, max-age=31536000, immutable"  # an image never changes; a new one gets a new id
+
+
+@cache
+def s3():
+    import boto3
+    from botocore.config import Config
+
+    return boto3.client("s3", config=Config(signature_version="s3v4"))
+
+
+def bucket() -> str:
+    return os.environ["MEDIA_BUCKET"]
+
+
+def key(owner_id: str, workspace_id: str, image_id: str) -> str:
+    return f"img/{owner_id}/{workspace_id}/{image_id}"
+
+
+def new_upload(owner_id: str, workspace_id: str, content_type: Any) -> dict[str, Any]:
+    """A signed form for uploading one image: {id, url, fields}."""
+    if content_type not in TYPES:
+        raise ApiError("invalid_image", 400, f"type must be one of {', '.join(TYPES)}")
+    image_id = uuid.uuid4().hex
+    fields = {"Content-Type": content_type, "tagging": PENDING, "Cache-Control": CACHE}
+    post = s3().generate_presigned_post(
+        Bucket=bucket(),
+        Key=key(owner_id, workspace_id, image_id),
+        Fields=fields,
+        Conditions=[*({k: v} for k, v in fields.items()), ["content-length-range", 1, MAX_BYTES]],
+        ExpiresIn=UPLOAD_TTL,
+    )
+    return {"id": image_id, "url": post["url"], "fields": post["fields"]}
+
+
+def keep(owner_id: str, workspace_id: str, image_id: str) -> None:
+    """A note now uses this image: check it was uploaded, and stop it expiring."""
+    k = key(owner_id, workspace_id, image_id)
+    try:
+        head = s3().head_object(Bucket=bucket(), Key=k)
+    except ClientError as err:
+        if err.response["Error"]["Code"] in ("404", "403", "NoSuchKey", "NotFound"):
+            raise ApiError("invalid_image", 400, "that image wasn't uploaded") from err
+        raise
+    if head.get("ContentType") not in TYPES:
+        raise ApiError("invalid_image", 400)
+    s3().delete_object_tagging(Bucket=bucket(), Key=k)
+
+
+def url(owner_id: str, workspace_id: str, image_id: str) -> str:
+    """A link to the image that works for URL_TTL. Signing happens here; no request is made."""
+    return s3().generate_presigned_url(
+        "get_object",
+        Params={"Bucket": bucket(), "Key": key(owner_id, workspace_id, image_id)},
+        ExpiresIn=URL_TTL,
+    )
+
+
+def delete(owner_id: str, workspace_id: str, image_ids: list[str]) -> None:
+    keys = [{"Key": key(owner_id, workspace_id, i)} for i in image_ids if i]
+    for start in range(0, len(keys), 1000):
+        s3().delete_objects(Bucket=bucket(), Delete={"Objects": keys[start : start + 1000]})
+
+
+def delete_workspace(owner_id: str, workspace_id: str) -> int:
+    """Delete every image in the workspace. Returns how many."""
+    prefix = f"img/{owner_id}/{workspace_id}/"
+    count = 0
+    for page in s3().get_paginator("list_objects_v2").paginate(Bucket=bucket(), Prefix=prefix):
+        keys = [{"Key": o["Key"]} for o in page.get("Contents", [])]
+        if keys:
+            s3().delete_objects(Bucket=bucket(), Delete={"Objects": keys})
+            count += len(keys)
+    return count

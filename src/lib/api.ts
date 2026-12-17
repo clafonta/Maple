@@ -176,6 +176,47 @@ export function renameWorkspace(
   )
 }
 
+export type ImageType = 'image/webp' | 'image/png' | 'image/jpeg'
+
+export interface ImageUpload {
+  id: string
+  /** Post the file here as a form, with `fields` first. */
+  url: string
+  fields: Record<string, string>
+}
+
+/** Ask for a signed form to upload one image into a workspace. */
+export function createImageUpload(
+  accessToken: string,
+  workspaceId: string,
+  type: ImageType,
+  fetchImpl: typeof fetch = fetch,
+) {
+  return request<{ upload: ImageUpload }>(
+    `/workspaces/${encodeURIComponent(workspaceId)}/images`,
+    jsonWithToken(accessToken, 'POST', { type }),
+    fetchImpl,
+  )
+}
+
+/** Upload the file with the signed form (straight to storage, not through the API). */
+export async function uploadImage(
+  upload: ImageUpload,
+  file: Blob,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  const form = new FormData()
+  for (const [k, v] of Object.entries(upload.fields)) form.append(k, v)
+  form.append('file', file) // the file goes last
+  let res: Response
+  try {
+    res = await fetchImpl(upload.url, { method: 'POST', body: form })
+  } catch {
+    throw new ApiError('network', 0)
+  }
+  if (!res.ok) throw new ApiError('upload_failed', res.status)
+}
+
 /** Save a workspace's repetition settings, or with everyWorkspace, every workspace's. */
 export function setRepetition(
   accessToken: string,
@@ -285,6 +326,15 @@ export type CardStyle = 'basic' | 'basic_reversed' | 'cloze'
 export interface NoteFields {
   front: string
   back: string
+  /** Image ids, one per side at most (see createImageUpload). */
+  frontImage?: string
+  backImage?: string
+}
+
+/** Short-lived links to a note's images, by side. */
+export interface NoteImages {
+  front?: string
+  back?: string
 }
 
 export interface CardSummary {
@@ -303,6 +353,8 @@ export interface Note {
   deckId: string
   style: CardStyle
   fields: NoteFields
+  /** Links to show the images (they stop working after a few hours; reload the note). */
+  images: NoteImages
   tags: string[]
   cards: CardSummary[]
   createdAt: string
@@ -311,7 +363,8 @@ export interface Note {
 
 export interface NoteInput {
   style?: CardStyle
-  fields?: Partial<NoteFields>
+  /** An image field set to null removes that side's image. */
+  fields?: { front?: string; back?: string; frontImage?: string | null; backImage?: string | null }
   tags?: string[]
 }
 
@@ -319,6 +372,7 @@ export interface NoteInput {
 export interface StudyCard extends CardSummary {
   style: CardStyle
   fields: NoteFields
+  images: NoteImages
   tags: string[]
   /** Multiple-choice options (one is the answer), or null to study with Show answer. */
   choices: string[] | null
@@ -456,6 +510,8 @@ export function gradeAnswer(
 }
 
 const MESSAGES: Record<string, string> = {
+  invalid_image: "That image couldn't be used. Try adding it again.",
+  upload_failed: "The image didn't upload. Try a smaller one, or try again.",
   invalid_repetition: 'Those settings are out of range. Reload the page and try again.',
   front_required: 'Write something on the front.',
   cloze_required: 'Add at least one cloze deletion, like {{c1::Paris}}.',

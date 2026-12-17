@@ -5,6 +5,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { ArrowLeft, Check, GraduationCap, List, LoaderCircle, Trash2 } from '@lucide/vue'
 import CardFace from '@/components/CardFace.vue'
+import ImagePicker from '@/components/ImagePicker.vue'
 import {
   ApiError,
   createNote,
@@ -44,6 +45,12 @@ const style = ref<CardStyle>('basic')
 const front = ref('')
 const back = ref('')
 const tagText = ref('')
+/** One optional image per side: its id (saved with the note) and a link to show it. */
+const frontImage = ref<string | null>(null)
+const backImage = ref<string | null>(null)
+const frontImageSrc = ref<string | null>(null)
+const backImageSrc = ref<string | null>(null)
+const uploads = ref(0) // images still uploading
 const saving = ref(false)
 const saveError = ref('')
 const added = ref(0) // notes added in this visit, for the "Added" confirmation
@@ -78,6 +85,10 @@ async function load() {
       front.value = n.note.fields.front
       back.value = n.note.fields.back
       tagText.value = n.note.tags.join(' ')
+      frontImage.value = n.note.fields.frontImage ?? null
+      backImage.value = n.note.fields.backImage ?? null
+      frontImageSrc.value = n.note.images?.front ?? null
+      backImageSrc.value = n.note.images?.back ?? null
     }
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) notFound.value = true
@@ -89,12 +100,24 @@ async function load() {
   }
 }
 
-const missingBack = computed(() => style.value === 'basic_reversed' && !back.value.trim())
+// Each side needs text or an image (cloze text always needs its deletions).
+const missingBack = computed(
+  () => style.value === 'basic_reversed' && !back.value.trim() && !backImage.value,
+)
 const isCloze = computed(() => style.value === 'cloze')
 const missingCloze = computed(() => isCloze.value && clozeNumbers(front.value).length === 0)
+const missingFront = computed(() => !front.value.trim() && (isCloze.value || !frontImage.value))
 const canSave = computed(
-  () => !!front.value.trim() && !missingBack.value && !missingCloze.value && !saving.value,
+  () =>
+    !missingFront.value &&
+    !missingBack.value &&
+    !missingCloze.value &&
+    !saving.value &&
+    uploads.value === 0,
 )
+function onUploading(busy: boolean) {
+  uploads.value += busy ? 1 : -1
+}
 
 /** Wrap the selected text in a cloze deletion: a new number, or with `same` the last one. */
 async function addCloze(same = false) {
@@ -119,7 +142,12 @@ async function save(addAnother: boolean) {
   saveError.value = ''
   const input = {
     style: style.value,
-    fields: { front: front.value, back: back.value },
+    fields: {
+      front: front.value,
+      back: back.value,
+      frontImage: frontImage.value,
+      backImage: backImage.value,
+    },
     tags: parseTags(tagText.value),
   }
   try {
@@ -127,7 +155,9 @@ async function save(addAnother: boolean) {
       const { note: created } = await authed((t) => createNote(t, props.id, props.deckId, input))
       added.value += 1
       lastAdded.value = {
-        text: created.style === 'cloze' ? clozePlain(created.fields.front) : created.fields.front,
+        text:
+          (created.style === 'cloze' ? clozePlain(created.fields.front) : created.fields.front) ||
+          'Image card',
         cards: created.cards.length,
         firstCard: created.cards[0]?.id,
       }
@@ -135,6 +165,8 @@ async function save(addAnother: boolean) {
         // Keep the style and tags: people tend to add a run of similar cards.
         front.value = ''
         back.value = ''
+        frontImage.value = backImage.value = null
+        frontImageSrc.value = backImageSrc.value = null
         await nextTick()
         frontField.value?.focus()
         return
@@ -182,7 +214,10 @@ const previews = computed(() => {
   const templates = noteTemplates(style.value, fields.front)
   return (templates.length ? templates : [0]).map((t) => ({
     template: t,
-    ...cardFaces(fields, t, style.value),
+    ...cardFaces(fields, t, style.value, {
+      front: (frontImage.value && frontImageSrc.value) || undefined,
+      back: (backImage.value && backImageSrc.value) || undefined,
+    }),
   }))
 })
 
@@ -321,6 +356,13 @@ const field =
           :class="[field, 'mt-1.5 resize-y']"
           :aria-describedby="isCloze ? 'cloze-hint' : undefined"
         />
+        <ImagePicker
+          v-model="frontImage"
+          v-model:src="frontImageSrc"
+          :workspace-id="id"
+          :label="isCloze ? 'Text' : 'Front'"
+          @busy="onUploading"
+        />
         <p v-if="isCloze" id="cloze-hint" class="mt-1.5 text-xs text-stone-500 dark:text-stone-400">
           Select words and press Cloze (Ctrl+Shift+C) to hide them, or type
           <code class="rounded bg-stone-100 px-1 dark:bg-stone-800" v-text="'{{c1::word}}'" />. Add
@@ -348,12 +390,19 @@ const field =
           :class="[field, 'mt-1.5 resize-y']"
           :aria-describedby="missingBack && front.trim() ? 'back-hint' : undefined"
         />
+        <ImagePicker
+          v-model="backImage"
+          v-model:src="backImageSrc"
+          :workspace-id="id"
+          :label="isCloze ? 'Back Extra' : 'Back'"
+          @busy="onUploading"
+        />
         <p
           v-if="missingBack && front.trim()"
           id="back-hint"
           class="mt-1.5 text-xs text-stone-500 dark:text-stone-400"
         >
-          The reverse card asks with the back, so it needs one.
+          The reverse card asks with the back, so it needs text or an image.
         </p>
 
         <label for="note-tags" class="mt-4 block text-sm font-medium">
@@ -461,6 +510,8 @@ const field =
               :cloze="p.cloze"
               :extra="p.extra"
               :revealed="!p.cloze"
+              :question-image="p.questionImage"
+              :answer-image="p.answerImage"
               size="sm"
             />
           </div>
