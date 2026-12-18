@@ -5,11 +5,12 @@ import { ArrowLeft, LoaderCircle } from '@lucide/vue'
 import AccountCard from '@/components/AccountCard.vue'
 import DeviceCard from '@/components/DeviceCard.vue'
 import PhoneSignIn from '@/components/PhoneSignIn.vue'
+import StartCard from '@/components/StartCard.vue'
 import { useAuth } from '@/lib/auth'
 
 const { state, startDevice } = useAuth()
 const router = useRouter()
-/** Using Mochi on this device, and asked to sign in. */
+/** Asked for the phone sign-in form (signed out, or using Mochi on this device only). */
 const signingIn = ref(false)
 
 function withoutAccount() {
@@ -56,27 +57,26 @@ function withoutAccount() {
           v-else-if="state.status === 'device' && !signingIn"
           @sign-in="signingIn = true"
         />
+        <StartCard
+          v-else-if="state.status === 'signed-out' && !signingIn"
+          @start="withoutAccount"
+          @sign-in="signingIn = true"
+        />
         <template v-else>
-          <PhoneSignIn />
-          <p class="mt-4 text-center text-sm text-stone-500 dark:text-stone-400">
+          <PhoneSignIn autofocus />
+          <p class="mt-4 text-center text-sm">
             <button
-              v-if="state.status === 'device'"
               type="button"
               class="inline-flex items-center gap-1 font-medium text-stone-600 underline-offset-4 hover:text-stone-900 hover:underline dark:text-stone-300 dark:hover:text-stone-100"
               @click="signingIn = false"
             >
-              <ArrowLeft class="size-4" aria-hidden="true" /> Keep using this device only
+              <ArrowLeft class="size-4" aria-hidden="true" />
+              {{
+                state.status === 'device'
+                  ? 'Keep using this device only'
+                  : 'Start without an account'
+              }}
             </button>
-            <template v-else>
-              No phone number?
-              <button
-                type="button"
-                class="font-medium text-butter-700 underline-offset-4 hover:underline dark:text-butter-300"
-                @click="withoutAccount"
-              >
-                Use Mochi on this device only
-              </button>
-            </template>
           </p>
         </template>
       </div>

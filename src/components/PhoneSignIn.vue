@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ArrowLeft, ArrowRight, LoaderCircle, MessageSquareText } from '@lucide/vue'
 import { authStart, authVerify, errorMessage, type StartResult } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { displayPhone, formatUSPhone, toE164 } from '@/lib/phone'
 
 const RESEND_SECONDS = 30
+
+/** Put the cursor in the phone field right away (the form was asked for). */
+const props = defineProps<{ autofocus?: boolean }>()
 
 const { completeSignIn } = useAuth()
 
@@ -89,6 +92,9 @@ async function changeNumber() {
   phoneField.value?.focus()
 }
 
+onMounted(() => {
+  if (props.autofocus) phoneField.value?.focus()
+})
 onBeforeUnmount(() => clearInterval(timer))
 
 const field =
@@ -103,7 +109,7 @@ const primary =
     aria-labelledby="signin-title"
   >
     <form v-if="step === 'phone'" novalidate @submit.prevent="sendCode">
-      <h2 id="signin-title" class="text-xl font-semibold tracking-tight">Get started</h2>
+      <h2 id="signin-title" class="text-xl font-semibold tracking-tight">Sign in</h2>
       <p class="mt-1 text-sm text-stone-500 dark:text-stone-400">
         Sign in or create an account with your phone number. No password needed.
       </p>
