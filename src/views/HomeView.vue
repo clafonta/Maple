@@ -1,10 +1,21 @@
 <script setup lang="ts">
-import { LoaderCircle } from '@lucide/vue'
+import { ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { ArrowLeft, LoaderCircle } from '@lucide/vue'
 import AccountCard from '@/components/AccountCard.vue'
+import DeviceCard from '@/components/DeviceCard.vue'
 import PhoneSignIn from '@/components/PhoneSignIn.vue'
 import { useAuth } from '@/lib/auth'
 
-const { state } = useAuth()
+const { state, startDevice } = useAuth()
+const router = useRouter()
+/** Using Mochi on this device, and asked to sign in. */
+const signingIn = ref(false)
+
+function withoutAccount() {
+  startDevice()
+  void router.push('/workspaces')
+}
 </script>
 
 <template>
@@ -41,7 +52,33 @@ const { state } = useAuth()
           <LoaderCircle class="size-6 animate-spin text-butter-600" aria-label="Loading" />
         </div>
         <AccountCard v-else-if="state.status === 'signed-in'" />
-        <PhoneSignIn v-else />
+        <DeviceCard
+          v-else-if="state.status === 'device' && !signingIn"
+          @sign-in="signingIn = true"
+        />
+        <template v-else>
+          <PhoneSignIn />
+          <p class="mt-4 text-center text-sm text-stone-500 dark:text-stone-400">
+            <button
+              v-if="state.status === 'device'"
+              type="button"
+              class="inline-flex items-center gap-1 font-medium text-stone-600 underline-offset-4 hover:text-stone-900 hover:underline dark:text-stone-300 dark:hover:text-stone-100"
+              @click="signingIn = false"
+            >
+              <ArrowLeft class="size-4" aria-hidden="true" /> Keep using this device only
+            </button>
+            <template v-else>
+              No phone number?
+              <button
+                type="button"
+                class="font-medium text-butter-700 underline-offset-4 hover:underline dark:text-butter-300"
+                @click="withoutAccount"
+              >
+                Use Mochi on this device only
+              </button>
+            </template>
+          </p>
+        </template>
       </div>
     </section>
 

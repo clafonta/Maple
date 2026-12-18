@@ -4,6 +4,7 @@ import { RouterLink, useRouter } from 'vue-router'
 import { ChevronRight, FolderOpen, LoaderCircle, Plus, X } from '@lucide/vue'
 import { createWorkspace, errorMessage, listWorkspaces, type Workspace } from '@/lib/api'
 import { authed } from '@/lib/auth'
+import MoveDeviceDecks from '@/components/MoveDeviceDecks.vue'
 
 const router = useRouter()
 
@@ -96,6 +97,8 @@ const primary =
         <Plus class="size-5" aria-hidden="true" /> New workspace
       </button>
     </div>
+
+    <MoveDeviceDecks @moved="load" />
 
     <div v-if="loading" class="mt-16 flex justify-center">
       <LoaderCircle class="size-6 animate-spin text-butter-600" aria-label="Loading" />

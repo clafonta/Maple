@@ -32,7 +32,7 @@ import {
   type Repetition,
   type StudyCard,
 } from '@/lib/api'
-import { authed } from '@/lib/auth'
+import { authed, useAuth } from '@/lib/auth'
 import { checkAnswer, diffAnswer, normalize, type DiffPart } from '@/lib/answer'
 import { cardFaces, type TextPart } from '@/lib/cards'
 import { DEFAULT_REPETITION, requeue, skipKnown, studyDeck } from '@/lib/study'
@@ -273,7 +273,7 @@ async function afterAnswer(again: boolean) {
 /**
  * Check a typed answer. The quick local check accepts exact and near-exact answers; anything
  * else goes to Claude, which accepts answers that mean the same ("B" for "the letter B").
- * If Claude can't be reached, the local verdict stands. Close (a typo or two) counts as known.
+ * If Claude can't be reached, or there's no account, the local verdict stands. Close (a typo or two) counts as known.
  */
 async function submitTyped() {
   if (!faces.value || answered.value || grading.value) return
@@ -281,7 +281,8 @@ async function submitTyped() {
   const t = normalize(typed.value)
   let verdict = local.verdict
   let feedback: string | null = null
-  if (verdict !== 'correct' && t) {
+  // Claude checks answers for accounts; on this device only, the quick check decides.
+  if (verdict !== 'correct' && t && useAuth().state.status !== 'device') {
     const cardId = card.value!.id
     grading.value = true
     try {

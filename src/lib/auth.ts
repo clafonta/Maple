@@ -1,8 +1,12 @@
 // The app-wide sign-in state. The session lives in localStorage (see session.ts) and in AWS:
 // Cognito holds the user and the refresh token, DynamoDB holds the account (GET /me).
+// Or, with no account, "device": Mochi on this device only (lib/device), chosen on the home
+// page and remembered in localStorage. Signing in leaves device mode; the decks saved on the
+// device can then be moved to the account (MoveDeviceDecks).
 
 import { reactive, readonly } from 'vue'
 import { ApiError, authRefresh, authSignOut, getMe, type Account, type VerifyResult } from './api'
+import { DEVICE_TOKEN } from './device'
 import {
   SESSION_KEY,
   clearSession,
@@ -13,7 +17,10 @@ import {
   type Tokens,
 } from './session'
 
-type Status = 'loading' | 'signed-out' | 'signed-in'
+type Status = 'loading' | 'signed-out' | 'signed-in' | 'device'
+
+/** Set while using Mochi without an account. */
+export const DEVICE_KEY = 'mochi.device'
 
 const state = reactive<{ status: Status; account: Account | null }>({
   status: 'loading',
@@ -33,6 +40,7 @@ function signOutLocally() {
   state.account = null
   state.status = 'signed-out'
   clearSession()
+  localStorage.removeItem(DEVICE_KEY)
 }
 
 function adopt(session: ReturnType<typeof loadSession>) {
@@ -43,7 +51,7 @@ function adopt(session: ReturnType<typeof loadSession>) {
   } else {
     tokens = null
     state.account = null
-    state.status = 'signed-out'
+    state.status = localStorage.getItem(DEVICE_KEY) ? 'device' : 'signed-out'
   }
 }
 
@@ -66,6 +74,7 @@ function refresh(): Promise<void> {
 
 /** A valid access token for API calls, refreshed first when it's about to expire. */
 export async function accessToken(): Promise<string> {
+  if (state.status === 'device') return DEVICE_TOKEN
   if (!tokens) throw new ApiError('signed_out', 401)
   if (needsRefresh(tokens)) await refresh()
   if (!tokens) throw new ApiError('signed_out', 401)
@@ -93,7 +102,7 @@ async function init() {
 
   // Another tab signed in or out: follow it.
   window.addEventListener('storage', (e) => {
-    if (e.key === SESSION_KEY || e.key === null) adopt(loadSession())
+    if (e.key === SESSION_KEY || e.key === DEVICE_KEY || e.key === null) adopt(loadSession())
   })
 
   adopt(loadSession())
@@ -111,6 +120,7 @@ async function init() {
 
 /** Finish sign-in with the API's answer to POST /auth/verify. */
 function completeSignIn(result: VerifyResult) {
+  localStorage.removeItem(DEVICE_KEY)
   tokens = tokensFromApi(result.tokens)
   state.account = result.account
   state.status = 'signed-in'
@@ -126,6 +136,14 @@ async function signOut() {
   }
 }
 
+/** Use Mochi without an account: everything is saved in this browser only. */
+function startDevice() {
+  localStorage.setItem(DEVICE_KEY, '1')
+  state.status = 'device'
+  // Ask the browser not to clear this site's storage when space runs low.
+  void navigator.storage?.persist?.().catch(() => false)
+}
+
 export function useAuth() {
-  return { state: readonly(state), init, completeSignIn, signOut }
+  return { state: readonly(state), init, completeSignIn, signOut, startDevice }
 }

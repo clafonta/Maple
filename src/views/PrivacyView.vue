@@ -31,6 +31,15 @@ import LegalPage from '@/components/LegalPage.vue'
       </li>
     </ul>
 
+    <h2>Using Mochi without an account</h2>
+    <p>
+      You can use Mochi on one device without a phone number. Then your workspaces, decks, cards and
+      images are saved only in that browser's storage; nothing is sent to Mochi or AWS, and typed
+      answers are checked on your device, not by Claude. Clearing the browser's data for Mochi
+      deletes them. If you later sign in, you can choose to move them into your account, and from
+      then on they're kept as described above.
+    </p>
+
     <h2>Text messages</h2>
     <p>
       We text your phone only to send sign-in codes you ask for, one message per request. Message

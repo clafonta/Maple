@@ -1,4 +1,7 @@
-// Client for the Python API in api/ (AWS SAM: API Gateway + Lambda).
+// Client for the Python API in api/ (AWS SAM: API Gateway + Lambda). Calls made with the
+// device token go to this browser instead (device-only use, see lib/device).
+
+import { DEVICE_BASE, DEVICE_TOKEN, deviceFetch } from './device'
 
 export interface HealthResponse {
   status: 'ok'
@@ -55,7 +58,10 @@ export async function getHealth(fetchImpl: typeof fetch = fetch): Promise<Health
 }
 
 async function request<T>(path: string, init: RequestInit, fetchImpl: typeof fetch): Promise<T> {
-  const base = apiBaseUrl()
+  const device =
+    (init.headers as Record<string, string> | undefined)?.Authorization === `Bearer ${DEVICE_TOKEN}`
+  const base = device ? DEVICE_BASE : apiBaseUrl()
+  if (device) fetchImpl = deviceFetch
   if (!base) throw new ApiError('not_configured', 0)
   let res: Response
   try {
@@ -209,6 +215,8 @@ export async function uploadImage(
   for (const [k, v] of Object.entries(upload.fields)) form.append(k, v)
   form.append('file', file) // the file goes last
   let res: Response
+  // Device-only: the "upload" saves the image in this browser.
+  if (upload.url.startsWith(DEVICE_BASE)) fetchImpl = deviceFetch
   try {
     res = await fetchImpl(upload.url, { method: 'POST', body: form })
   } catch {

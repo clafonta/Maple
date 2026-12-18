@@ -36,7 +36,7 @@ watch(
         </RouterLink>
         <nav class="ml-auto flex items-center gap-1" aria-label="Main">
           <RouterLink
-            v-if="state.status === 'signed-in'"
+            v-if="state.status === 'signed-in' || state.status === 'device'"
             to="/workspaces"
             class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium text-stone-600 transition hover:bg-butter-100 hover:text-stone-900 dark:text-stone-300 dark:hover:bg-stone-800 dark:hover:text-stone-100"
             active-class="bg-butter-100 text-stone-900 dark:bg-stone-800 dark:text-stone-100"
