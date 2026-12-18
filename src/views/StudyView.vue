@@ -82,6 +82,8 @@ const picked = ref<number | null>(null)
 // Type and Choose: Mochi's verdict on the answer given (true: Again)
 const autoAgain = ref<boolean | null>(null)
 const continueButton = ref<HTMLButtonElement>()
+/** The last move went back (← or Undo): the cards slide top-down instead of bottom-up. */
+const backward = ref(false)
 
 // The round: the cards left, and what each answer changed (for undo).
 const queue = ref<StudyCard[]>([])
@@ -378,6 +380,7 @@ const TONE_CLASS: Record<string, string> = {
 function answer(again: boolean) {
   const c = card.value
   if (!c || !revealed.value) return
+  backward.value = false
   const needsWorkBefore = needsWork.value.get(c.id) ?? false
   const streakBefore = streaks.get(c.id) ?? 0
   history.push({
@@ -408,6 +411,7 @@ const canUndo = ref(false)
 function undo() {
   const before = history.pop()
   if (!before) return
+  backward.value = true
   needsWork.value = new Map(needsWork.value).set(before.cardId, before.needsWorkBefore)
   streaks.set(before.cardId, before.streakBefore)
   saveAnswer(before.cardId, {
@@ -452,6 +456,7 @@ const showAnswerButtons = computed(
  * the card to the back and going back brings the last one to the front: it loops.
  */
 function skip(step: 1 | -1) {
+  backward.value = step === -1
   const q = queue.value
   if (q.length < 2) return showNext()
   queue.value = step === 1 ? [...q.slice(1), q[0]!] : [q[q.length - 1]!, ...q.slice(0, -1)]
@@ -646,9 +651,13 @@ watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
         <Transition
           mode="out-in"
           enter-active-class="transition duration-300 ease-out motion-reduce:transition-none"
-          enter-from-class="translate-y-6 scale-95 opacity-0"
+          :enter-from-class="
+            backward ? '-translate-y-6 scale-95 opacity-0' : 'translate-y-6 scale-95 opacity-0'
+          "
           leave-active-class="transition duration-200 ease-in motion-reduce:transition-none"
-          leave-to-class="-translate-y-4 scale-95 opacity-0"
+          :leave-to-class="
+            backward ? 'translate-y-4 scale-95 opacity-0' : '-translate-y-4 scale-95 opacity-0'
+          "
         >
           <div :key="card.id" class="h-[min(27.2rem,52dvh)] min-h-[12.8rem]">
             <FlashCard
