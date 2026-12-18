@@ -11,6 +11,8 @@
 // deck knows which cards need work (Reset, in the deck's ⋮ menu, forgets it). ?weak=1
 // studies only the cards that need work; ?first=<cardId> starts with that card (Study now,
 // after adding it).
+// Quick pass, on a keyboard: ← → go to the previous / next card without answering (the round
+// loops), ↓ or Space shows the answer with no penalty.
 // Full screen and phone-first: the card fills the middle and turns over to show the
 // answer; everything to tap is in the bottom bar, within reach of a thumb.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -442,20 +444,61 @@ const showAnswerButtons = computed(
   () => revealed.value && (cardMode.value === 'flip' || choosingAnswer.value),
 )
 
-// Keys: Choose 1-4 picks; after answering, Space or Enter continues.
-// Flip (and "Mark it yourself"): Space or Enter reveals, then counts Got it; 1 Again, 2 Got it.
+// ------------------------------------------------------------------ quick pass
+
+/**
+ * ← →: the previous or next card, answering nothing. The round is a queue, so skipping sends
+ * the card to the back and going back brings the last one to the front: it loops.
+ */
+function skip(step: 1 | -1) {
+  const q = queue.value
+  if (q.length < 2) return showNext()
+  queue.value = step === 1 ? [...q.slice(1), q[0]!] : [q[q.length - 1]!, ...q.slice(0, -1)]
+  showNext()
+}
+
+/** ↓ or Space: show the answer with no penalty; Again / Got it are there if wanted. */
+function showAnswer() {
+  if (revealed.value) return reveal() // turned back to the question: show the answer again
+  if (cardMode.value !== 'flip') choosingAnswer.value = true
+  reveal()
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+}
+
+// Keys: ← → previous / next card, answering nothing; ↓ shows the answer, no penalty.
+// Space shows the answer too; once it's shown (Flip, "Mark it yourself") Space or Enter counts
+// Got it, 1 Again, 2 Got it. Choose 1-4 picks; after answering, Space or Enter continues.
 function onKey(e: KeyboardEvent) {
   const target = e.target instanceof Element ? e.target : null
-  if (target?.closest('input, textarea, select')) return
+  const browseKey = ['ArrowLeft', 'ArrowRight', 'ArrowDown', ' '].includes(e.key)
+  // In the answer box the keys type, unless it's empty: then the quick-pass keys still work.
+  const emptyAnswerBox = target === answerField.value && !typed.value && !grading.value
+  if (target?.closest('input, textarea, select') && !(emptyAnswerBox && browseKey)) return
   // Z or Ctrl/Cmd+Z: undo the last answer.
   if (e.key.toLowerCase() === 'z' && !e.altKey && !e.shiftKey && canUndo.value) {
     e.preventDefault()
     undo()
     return
   }
-  if (e.metaKey || e.ctrlKey || e.altKey || !card.value) return
+  if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || !card.value) return
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    e.preventDefault()
+    skip(e.key === 'ArrowRight' ? 1 : -1)
+    return
+  }
+  if (e.key === 'ArrowDown') {
+    e.preventDefault()
+    if (!answered.value || choosingAnswer.value) showAnswer()
+    return
+  }
   const space = e.key === ' ' || e.key === 'Enter'
   if (space && target?.closest('button, a')) return // the focused control handles it
+  // Space before any answer: show it, no penalty (Type and Choose too).
+  if (e.key === ' ' && !revealed.value && !answered.value) {
+    e.preventDefault()
+    showAnswer()
+    return
+  }
 
   if (showAnswerButtons.value) {
     if (space || e.key === '2') {
@@ -922,7 +965,7 @@ watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
           </p>
         </div>
 
-        <!-- Flip: show the answer, then rate yourself -->
+        <!-- Flip: show the answer, then rate yourself (also after ↓ / Space in Type and Choose) -->
         <template v-if="cardMode === 'flip' || choosingAnswer">
           <button
             v-if="!revealed"
@@ -953,6 +996,13 @@ watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
             </div>
           </div>
         </template>
+        <p
+          class="mt-3 hidden text-center text-xs text-stone-400 [@media(hover:hover)]:block dark:text-stone-500"
+          aria-hidden="true"
+        >
+          <kbd class="font-sans">←</kbd> <kbd class="font-sans">→</kbd> previous / next card ·
+          <kbd class="font-sans">↓</kbd> show answer
+        </p>
       </div>
     </template>
 
