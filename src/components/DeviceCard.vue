@@ -1,9 +1,43 @@
 <script setup lang="ts">
-// Home page, using Mochi without an account: where the cards are kept, and signing in.
-import { ArrowRight, MonitorSmartphone } from '@lucide/vue'
+// Home page, using Mochi without an account: where the cards are kept, signing in, and
+// deleting everything saved on this device.
+import { ref } from 'vue'
+import { ArrowRight, MonitorSmartphone, Trash2 } from '@lucide/vue'
 import { RouterLink } from 'vue-router'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
+import { useAuth } from '@/lib/auth'
+import { clearDevice, deviceSummary } from '@/lib/device'
 
 defineEmits<{ signIn: [] }>()
+const { leaveDevice } = useAuth()
+
+const confirming = ref(false)
+const deleting = ref(false)
+const deleteError = ref('')
+const summary = ref({ decks: 0, cards: 0 })
+
+async function askDelete() {
+  deleteError.value = ''
+  summary.value = await deviceSummary().catch(() => ({ decks: 0, cards: 0 }))
+  confirming.value = true
+}
+
+async function confirmDelete() {
+  deleting.value = true
+  deleteError.value = ''
+  try {
+    await clearDevice()
+    confirming.value = false
+    leaveDevice()
+  } catch {
+    deleteError.value =
+      "Couldn't delete them. Try again, or clear this site's data in your browser."
+  } finally {
+    deleting.value = false
+  }
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 </script>
 
 <template>
@@ -50,5 +84,28 @@ defineEmits<{ signIn: [] }>()
     >
       Sign in with a phone number to keep them everywhere
     </button>
+    <button
+      type="button"
+      class="mx-auto mt-4 flex items-center gap-1.5 text-sm font-medium text-rose-600 underline-offset-4 hover:underline dark:text-rose-400"
+      @click="askDelete"
+    >
+      <Trash2 class="size-4" aria-hidden="true" /> Delete from this device
+    </button>
+
+    <ConfirmDialog
+      :open="confirming"
+      title="Delete everything on this device?"
+      confirm-label="Delete"
+      busy-label="Deleting"
+      :icon="Trash2"
+      :busy="deleting"
+      :error="deleteError"
+      @confirm="confirmDelete"
+      @cancel="confirming = false"
+    >
+      {{ plural(summary.decks, 'deck') }} and {{ plural(summary.cards, 'card') }}, with their images
+      and study progress, will be erased from this browser. This can't be undone; export a deck
+      first to keep a copy.
+    </ConfirmDialog>
   </section>
 </template>

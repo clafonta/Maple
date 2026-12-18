@@ -2,10 +2,11 @@
 // Workspaces, signed in: decks saved on this device (from using Mochi without an account) can
 // move to the account. Shown until they're moved or put off for this visit.
 import { onMounted, ref } from 'vue'
-import { LoaderCircle, MonitorSmartphone } from '@lucide/vue'
+import { LoaderCircle, MonitorSmartphone, Trash2 } from '@lucide/vue'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import { errorMessage } from '@/lib/api'
 import { authed, useAuth } from '@/lib/auth'
-import { deviceSummary } from '@/lib/device'
+import { clearDevice, deviceSummary } from '@/lib/device'
 import { moveDeviceDecks, type MoveProgress, type MoveResult } from '@/lib/device/move'
 
 const emit = defineEmits<{ moved: [] }>()
@@ -41,6 +42,25 @@ async function move() {
     emit('moved')
   } finally {
     progress.value = null
+  }
+}
+
+const confirming = ref(false)
+const deleting = ref(false)
+const deleteError = ref('')
+
+async function confirmDelete() {
+  deleting.value = true
+  deleteError.value = ''
+  try {
+    await clearDevice()
+    confirming.value = false
+    summary.value = null
+  } catch {
+    deleteError.value =
+      "Couldn't delete them. Try again, or clear this site's data in your browser."
+  } finally {
+    deleting.value = false
   }
 }
 
@@ -110,9 +130,33 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
             >
               Not now
             </button>
+            <button
+              v-if="!progress"
+              type="button"
+              class="ml-auto inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium text-rose-600 hover:text-rose-800 dark:text-rose-400 dark:hover:text-rose-300"
+              @click="((deleteError = ''), (confirming = true))"
+            >
+              <Trash2 class="size-4" aria-hidden="true" /> Delete from this device
+            </button>
           </div>
         </template>
       </div>
     </div>
+
+    <ConfirmDialog
+      v-if="summary"
+      :open="confirming"
+      title="Delete the decks on this device?"
+      confirm-label="Delete"
+      busy-label="Deleting"
+      :icon="Trash2"
+      :busy="deleting"
+      :error="deleteError"
+      @confirm="confirmDelete"
+      @cancel="confirming = false"
+    >
+      {{ plural(summary.decks, 'deck') }} and {{ plural(summary.cards, 'card') }} saved in this
+      browser, with their images, will be erased. Your account isn't affected. This can't be undone.
+    </ConfirmDialog>
   </section>
 </template>

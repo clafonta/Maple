@@ -144,6 +144,12 @@ function startDevice() {
   void navigator.storage?.persist?.().catch(() => false)
 }
 
+/** Stop using Mochi on this device only (after its data is deleted): back to signed out. */
+function leaveDevice() {
+  localStorage.removeItem(DEVICE_KEY)
+  if (state.status === 'device') state.status = 'signed-out'
+}
+
 export function useAuth() {
-  return { state: readonly(state), init, completeSignIn, signOut, startDevice }
+  return { state: readonly(state), init, completeSignIn, signOut, startDevice, leaveDevice }
 }
