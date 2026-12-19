@@ -1,13 +1,13 @@
-// The Mochi deck file: decks, their cards and their images in one .zip, for sharing decks and
-// moving them between accounts. Inside: mochi.json (the cards) and images/ (one file per
-// card image, named in mochi.json). Built and read in the browser.
+// The Maple deck file: decks, their cards and their images in one .zip, for sharing decks and
+// moving them between accounts. Inside: maple.json (the cards) and images/ (one file per
+// card image, named in maple.json). Built and read in the browser.
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
 import type { CardStyle, Deck, Note } from './api'
 import { clozeNumbers } from './cards'
 
-export const FORMAT = 'mochi-deck-file'
+export const FORMAT = 'maple-deck-file'
 export const VERSION = 1
-export const EXTENSION = '.mochi.zip'
+export const EXTENSION = '.maple.zip'
 
 /** Reading limits, so a bad or hostile file can't swamp the browser. */
 export const MAX_FILE = 200_000_000
@@ -110,7 +110,7 @@ export async function buildDeckFile(
     )
   }
   const doc = { format: FORMAT, version: VERSION, exportedAt: new Date().toISOString(), decks: out }
-  files['mochi.json'] = strToU8(JSON.stringify(doc, null, 1))
+  files['maple.json'] = strToU8(JSON.stringify(doc, null, 1))
   return new Blob([zipSync(files)], { type: 'application/zip' })
 }
 
@@ -133,25 +133,25 @@ export function readDeckFile(bytes: Uint8Array): ImportDeck[] {
         count += 1
         total += f.originalSize
         if (count > MAX_ENTRIES || total > MAX_UNZIPPED) throw new DeckFileError('too big')
-        return f.name === 'mochi.json' || /^images\/[\w.-]+$/.test(f.name)
+        return f.name === 'maple.json' || /^images\/[\w.-]+$/.test(f.name)
       },
     })
   } catch (err) {
     if (err instanceof DeckFileError) throw new DeckFileError('That file is too big to import.')
-    throw new DeckFileError("That isn't a Mochi deck file. Choose a .mochi.zip file.")
+    throw new DeckFileError("That isn't a Maple deck file. Choose a .maple.zip file.")
   }
-  const json = entries['mochi.json']
-  if (!json) throw new DeckFileError("That isn't a Mochi deck file. Choose a .mochi.zip file.")
+  const json = entries['maple.json']
+  if (!json) throw new DeckFileError("That isn't a Maple deck file. Choose a .maple.zip file.")
   let doc: { format?: unknown; version?: unknown; decks?: unknown }
   try {
     doc = JSON.parse(strFromU8(json))
   } catch {
-    throw new DeckFileError("That Mochi deck file is damaged and can't be read.")
+    throw new DeckFileError("That Maple deck file is damaged and can't be read.")
   }
   if (doc?.format !== FORMAT || !Array.isArray(doc.decks))
-    throw new DeckFileError("That isn't a Mochi deck file. Choose a .mochi.zip file.")
+    throw new DeckFileError("That isn't a Maple deck file. Choose a .maple.zip file.")
   if (typeof doc.version !== 'number' || doc.version > VERSION)
-    throw new DeckFileError('That deck file is from a newer Mochi. Reload the page and try again.')
+    throw new DeckFileError('That deck file is from a newer Maple. Reload the page and try again.')
   if (doc.decks.length > MAX_DECKS)
     throw new DeckFileError(`That file has more than ${MAX_DECKS} decks.`)
 

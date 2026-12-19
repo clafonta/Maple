@@ -1,8 +1,8 @@
-# AWS SAM settings for the Mochi Python API. One stack per Amplify environment:
+# AWS SAM settings for the Maple Python API. One stack per Amplify environment:
 #   sam build && sam deploy --config-env preview
 #   sam build && sam deploy --config-env production
-# Deploys run as mochi-dev (AWS_PROFILE=mochi via .envrc). CloudFormation creates the
-# resources with the mochi-api-cfn-deploy role (docs/aws/mochi-api-cfn-deploy-policy.json).
+# Deploys run as maple-dev (AWS_PROFILE=maple via .envrc). CloudFormation creates the
+# resources with the maple-api-cfn-deploy role (docs/aws/maple-api-cfn-deploy-policy.json).
 version = 0.1
 
 [default.global.parameters]
@@ -15,26 +15,26 @@ cached = true
 lint = true
 
 [preview.deploy.parameters]
-stack_name = "mochi-api-preview"
-s3_bucket = "mochi-sam-artifacts-940895147530-us-east-1"
-s3_prefix = "mochi-api-preview"
+stack_name = "maple-api-preview"
+s3_bucket = "maple-sam-artifacts-940895147530-us-east-1"
+s3_prefix = "maple-api-preview"
 region = "us-east-1"
-role_arn = "arn:aws:iam::940895147530:role/mochi-api-cfn-deploy"
+role_arn = "arn:aws:iam::940895147530:role/maple-api-cfn-deploy"
 capabilities = "CAPABILITY_IAM"
 confirm_changeset = false
 fail_on_empty_changeset = false
-parameter_overrides = "Environment=\"preview\" AllowedOrigins=\"http://localhost:5173,https://preview-q437--mochi.amplify.app\" NotifyConfigurationId=\"notify-1b54fedb73ee4e129e4cf822f42339b3\""
-tags = "project=\"mochi\" environment=\"preview\""
+parameter_overrides = "Environment=\"preview\" AllowedOrigins=\"http://localhost:5173,https://preview-z2xv--maple.amplify.app\" NotifyConfigurationId=\"notify-1b54fedb73ee4e129e4cf822f42339b3\""
+tags = "project=\"maple\" environment=\"preview\""
 
 [production.deploy.parameters]
-stack_name = "mochi-api-production"
-s3_bucket = "mochi-sam-artifacts-940895147530-us-east-1"
-s3_prefix = "mochi-api-production"
+stack_name = "maple-api-production"
+s3_bucket = "maple-sam-artifacts-940895147530-us-east-1"
+s3_prefix = "maple-api-production"
 region = "us-east-1"
-role_arn = "arn:aws:iam::940895147530:role/mochi-api-cfn-deploy"
+role_arn = "arn:aws:iam::940895147530:role/maple-api-cfn-deploy"
 capabilities = "CAPABILITY_IAM"
 confirm_changeset = true
 fail_on_empty_changeset = false
-# Production is served at mochinow.com and at the Amplify production URL, mochi.amplify.app.
-parameter_overrides = "Environment=\"production\" AllowedOrigins=\"https://mochinow.com,https://www.mochinow.com,https://mochi.amplify.app\" NotifyConfigurationId=\"notify-1b54fedb73ee4e129e4cf822f42339b3\""
-tags = "project=\"mochi\" environment=\"production\""
+# Production is served at getmaple.cards and at the Amplify production URL, maple.amplify.app.
+parameter_overrides = "Environment=\"production\" AllowedOrigins=\"https://getmaple.cards,https://www.getmaple.cards,https://maple.amplify.app\" NotifyConfigurationId=\"notify-1b54fedb73ee4e129e4cf822f42339b3\""
+tags = "project=\"maple\" environment=\"production\""

@@ -1,11 +1,11 @@
 # Test, then deploy the Python API (api/, AWS SAM) and then the web app and Amplify Gen 3 backend.
-#   push to dev  -> preview    (stack mochi-api-preview,    Amplify environment preview)
-#   push to main -> production (stack mochi-api-production, Amplify environment production)
-# AWS access: GitHub OIDC -> role mochi-github-deploy (account 940895147530), whose trust
+#   push to dev  -> preview    (stack maple-api-preview,    Amplify environment preview)
+#   push to main -> production (stack maple-api-production, Amplify environment production)
+# AWS access: GitHub OIDC -> role maple-github-deploy (account 940895147530), whose trust
 # policy allows only this repository's dev and main branches
-# (docs/aws/mochi-github-deploy-trust.json). No AWS keys are stored in GitHub.
-# The role has MochiDevAccess (Amplify) and MochiApiDeploy (SAM stacks via the
-# mochi-api-cfn-deploy CloudFormation role).
+# (docs/aws/maple-github-deploy-trust.json). No AWS keys are stored in GitHub.
+# The role has MapleDevAccess (Amplify) and MapleApiDeploy (SAM stacks via the
+# maple-api-cfn-deploy CloudFormation role).
 name: Deploy
 
 on:
@@ -63,14 +63,14 @@ jobs:
           use-installer: true
       - uses: aws-actions/configure-aws-credentials@v6
         with:
-          role-to-assume: arn:aws:iam::940895147530:role/mochi-github-deploy
+          role-to-assume: arn:aws:iam::940895147530:role/maple-github-deploy
           aws-region: us-east-1
       - run: sam build
       # Ship precompiled bytecode: Lambda's file system is read-only, so without it Python compiles
       # every module on each cold start (thousands for the Anthropic SDK). Hash-checked, because
       # packaging can change file times. setup-python above matches the runtime's Python version.
       - run: python -m compileall -q -j 0 --invalidation-mode unchecked-hash .aws-sam/build/ApiFunction
-      - name: Deploy mochi-api-${{ env.DEPLOY_ENV }}
+      - name: Deploy maple-api-${{ env.DEPLOY_ENV }}
         # samconfig.toml asks to confirm production change sets; in CI the push to main is the confirmation.
         run: sam deploy --config-env "$DEPLOY_ENV" --no-confirm-changeset --no-fail-on-empty-changeset
 
@@ -98,8 +98,8 @@ jobs:
 
       - uses: aws-actions/configure-aws-credentials@v6
         with:
-          role-to-assume: arn:aws:iam::940895147530:role/mochi-github-deploy
+          role-to-assume: arn:aws:iam::940895147530:role/maple-github-deploy
           aws-region: us-east-1
 
       - name: Deploy to ${{ env.AMPLIFY_ENV }}
-        run: aws amplifygen3 deploy --app mochi -e "$AMPLIFY_ENV"
+        run: aws amplifygen3 deploy --app maple -e "$AMPLIFY_ENV"

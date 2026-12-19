@@ -18,8 +18,8 @@ import os
 import time
 from typing import TYPE_CHECKING, Any
 
-from mochi_api import cloze, notes, study
-from mochi_api.errors import ApiError
+from maple_api import cloze, notes, study
+from maple_api.errors import ApiError
 
 if TYPE_CHECKING:
     from anthropic import AnthropicBedrock

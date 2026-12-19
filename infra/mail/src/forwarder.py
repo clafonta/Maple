@@ -50,7 +50,7 @@ def rewrite(raw: bytes, recipient: str, forward_to: str) -> bytes:
     for name in DROP:
         del msg[name]
     shown = sender_name or sender_addr or "Unknown sender"
-    msg["From"] = formataddr((f"{shown} via Mochi", recipient))
+    msg["From"] = formataddr((f"{shown} via Maple", recipient))
     if sender_addr:
         msg["Reply-To"] = formataddr((sender_name, sender_addr))
     msg["To"] = forward_to

@@ -4,14 +4,14 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="description" content="Mochi: simple flashcards for the web." />
+    <meta name="description" content="Maple: simple flashcards for the web." />
     <meta name="theme-color" content="#fff8d9" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#1c1917" media="(prefers-color-scheme: dark)" />
-    <title>Mochi</title>
+    <title>Maple</title>
     <script>
       // Apply the saved theme before first paint (see src/lib/theme.ts).
       try {
-        var t = localStorage.getItem('mochi.theme')
+        var t = localStorage.getItem('maple.theme')
         var dark = t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
         document.documentElement.classList.toggle('dark', dark)
       } catch (e) {}

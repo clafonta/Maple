@@ -1,4 +1,4 @@
-// Where device-only Mochi keeps its data: IndexedDB in this browser, nowhere else.
+// Where device-only Maple keeps its data: IndexedDB in this browser, nowhere else.
 // Every record has an `id`; decks, notes and images can be looked up by the workspace or
 // deck they belong to. The in-memory store is for tests.
 
@@ -57,7 +57,7 @@ export function memoryStore(): DeviceStore {
   }
 }
 
-const DB_NAME = 'mochi-device'
+const DB_NAME = 'maple-device'
 
 function done<T>(req: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {

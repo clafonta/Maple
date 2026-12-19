@@ -11,7 +11,7 @@
       "Sid": "LambdaFunctions",
       "Effect": "Allow",
       "Action": "lambda:*",
-      "Resource": "arn:aws:lambda:us-east-1:940895147530:function:mochi-api-*"
+      "Resource": "arn:aws:lambda:us-east-1:940895147530:function:maple-api-*"
     },
     {
       "Sid": "HttpApis",
@@ -49,13 +49,13 @@
         "iam:ListRolePolicies",
         "iam:ListAttachedRolePolicies"
       ],
-      "Resource": "arn:aws:iam::940895147530:role/mochi-api-*"
+      "Resource": "arn:aws:iam::940895147530:role/maple-api-*"
     },
     {
       "Sid": "PassExecutionRolesToLambdaOnly",
       "Effect": "Allow",
       "Action": "iam:PassRole",
-      "Resource": "arn:aws:iam::940895147530:role/mochi-api-*",
+      "Resource": "arn:aws:iam::940895147530:role/maple-api-*",
       "Condition": {
         "StringEquals": {
           "iam:PassedToService": "lambda.amazonaws.com"
@@ -66,7 +66,7 @@
       "Sid": "PassSmsRoleToUserPools",
       "Effect": "Allow",
       "Action": "iam:PassRole",
-      "Resource": "arn:aws:iam::940895147530:role/mochi-api-*-CognitoSmsRole-*"
+      "Resource": "arn:aws:iam::940895147530:role/maple-api-*-CognitoSmsRole-*"
     },
     {
       "Sid": "LogGroups",
@@ -81,8 +81,8 @@
         "logs:ListTagsForResource"
       ],
       "Resource": [
-        "arn:aws:logs:us-east-1:940895147530:log-group:/aws/lambda/mochi-api-*",
-        "arn:aws:logs:us-east-1:940895147530:log-group:/aws/lambda/mochi-api-*:*"
+        "arn:aws:logs:us-east-1:940895147530:log-group:/aws/lambda/maple-api-*",
+        "arn:aws:logs:us-east-1:940895147530:log-group:/aws/lambda/maple-api-*:*"
       ]
     },
     {
@@ -98,7 +98,7 @@
         "s3:GetObject",
         "s3:GetObjectVersion"
       ],
-      "Resource": "arn:aws:s3:::mochi-sam-artifacts-940895147530-us-east-1/*"
+      "Resource": "arn:aws:s3:::maple-sam-artifacts-940895147530-us-east-1/*"
     },
     {
       "Sid": "CreateUserPools",
@@ -153,13 +153,13 @@
         "kms:DeleteAlias",
         "kms:UpdateAlias"
       ],
-      "Resource": "arn:aws:kms:us-east-1:940895147530:alias/mochi-api-*"
+      "Resource": "arn:aws:kms:us-east-1:940895147530:alias/maple-api-*"
     },
     {
       "Sid": "AccountsTables",
       "Effect": "Allow",
       "Action": "dynamodb:*",
-      "Resource": "arn:aws:dynamodb:us-east-1:940895147530:table/mochi-api-*"
+      "Resource": "arn:aws:dynamodb:us-east-1:940895147530:table/maple-api-*"
     },
     {
       "Sid": "MediaBuckets",
@@ -185,7 +185,7 @@
         "s3:PutBucketTagging",
         "s3:GetBucketTagging"
       ],
-      "Resource": "arn:aws:s3:::mochi-media-*"
+      "Resource": "arn:aws:s3:::maple-media-*"
     }
   ]
 }

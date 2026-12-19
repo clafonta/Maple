@@ -3,7 +3,7 @@
 import boto3
 import pytest
 
-from mochi_api import media
+from maple_api import media
 from tests.test_cards import call
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 64
@@ -48,7 +48,7 @@ def upload(ws: str, owner: str = "user-1", kind: str = "image/png", checked: boo
 
 
 def media_pending() -> str:
-    from mochi_api import media
+    from maple_api import media
 
     return media.PENDING
 

@@ -17,7 +17,7 @@ export interface StoredSession {
   account: Account
 }
 
-export const SESSION_KEY = 'mochi.session'
+export const SESSION_KEY = 'maple.session'
 
 export function tokensFromApi(t: ApiTokens, now: number = Date.now()): Tokens {
   return {

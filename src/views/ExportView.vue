@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// Export a deck, or every deck in a workspace: as a Mochi deck file (cards and images, to
-// import into Mochi again or share), or as a plain CSV file (text only, for spreadsheets).
+// Export a deck, or every deck in a workspace: as a Maple deck file (cards and images, to
+// import into Maple again or share), or as a plain CSV file (text only, for spreadsheets).
 // Built in the browser from the notes the API already returns.
 import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
@@ -27,7 +27,7 @@ const decks = ref<{ deck: Deck; notes: Note[] }[]>([])
 const loading = ref(true)
 const notFound = ref(false)
 const loadError = ref('')
-const format = ref<'mochi' | 'csv'>('mochi')
+const format = ref<'maple' | 'csv'>('maple')
 const spreadsheetSafe = ref(false)
 const saved = ref(false)
 const building = ref(false)
@@ -83,7 +83,7 @@ const imageCount = computed(() =>
   ),
 )
 const downloadName = computed(() =>
-  format.value === 'mochi' ? deckFileName(fileName(title.value)) : fileName(title.value),
+  format.value === 'maple' ? deckFileName(fileName(title.value)) : fileName(title.value),
 )
 
 async function fetchImage(url: string): Promise<Blob> {
@@ -96,7 +96,7 @@ async function save() {
   if (!workspace.value || !noteCount.value || building.value) return
   saved.value = false
   buildError.value = ''
-  if (format.value === 'mochi') {
+  if (format.value === 'maple') {
     building.value = true
     try {
       const blob = await buildDeckFile(decks.value, fetchImage, (done, total) => {
@@ -181,14 +181,14 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
           <input
             v-model="format"
             type="radio"
-            value="mochi"
+            value="maple"
             class="mt-1 size-4 accent-butter-500"
           />
           <span>
-            <span class="font-medium">Mochi deck file</span>
+            <span class="font-medium">Maple deck file</span>
             <span class="block text-sm text-stone-500 dark:text-stone-400">
-              Cards and images in one file. Import it into any Mochi workspace, or share it with
-              someone who uses Mochi.
+              Cards and images in one file. Import it into any Maple workspace, or share it with
+              someone who uses Maple.
             </span>
           </span>
         </label>

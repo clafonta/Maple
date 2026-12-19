@@ -1,4 +1,4 @@
-"""Lambda entry point for the Mochi API (API Gateway HTTP API, payload format 2.0).
+"""Lambda entry point for the Maple API (API Gateway HTTP API, payload format 2.0).
 
 CORS is handled by API Gateway (see CorsConfiguration in template.yaml), so handlers
 return plain JSON responses. GET /me sits behind the Cognito JWT authorizer, so API
@@ -15,7 +15,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from mochi_api import (
+from maple_api import (
     __version__,
     accounts,
     auth,
@@ -27,8 +27,8 @@ from mochi_api import (
     study,
     workspaces,
 )
-from mochi_api.errors import ApiError
-from mochi_api.phone import mask_phone, normalize_us_phone
+from maple_api.errors import ApiError
+from maple_api.phone import mask_phone, normalize_us_phone
 
 logger = logging.getLogger()
 logger.setLevel(os.environ.get("LOG_LEVEL", "INFO"))
@@ -82,9 +82,9 @@ def health(_event: Event) -> Response:
         200,
         {
             "status": "ok",
-            "service": "mochi-api",
+            "service": "maple-api",
             "version": __version__,
-            "environment": os.environ.get("MOCHI_ENV", "local"),
+            "environment": os.environ.get("MAPLE_ENV", "local"),
         },
     )
 

@@ -240,7 +240,7 @@ export function importNotes(
   )
 }
 
-/** Have an uploaded image checked for content Mochi doesn't allow. Refused images are deleted
+/** Have an uploaded image checked for content Maple doesn't allow. Refused images are deleted
  * (image_not_allowed); only a checked image can be saved on a card. */
 export function checkImage(
   accessToken: string,
@@ -551,7 +551,7 @@ const MESSAGES: Record<string, string> = {
   invalid_image: "That image couldn't be used. Try adding it again.",
   upload_failed: "The image didn't upload. Try a smaller one, or try again.",
   image_not_allowed:
-    "This image can't be used in Mochi. Images can't show explicit content, graphic violence or hate symbols.",
+    "This image can't be used in Maple. Images can't show explicit content, graphic violence or hate symbols.",
   invalid_repetition: 'Those settings are out of range. Reload the page and try again.',
   front_required: 'Write something on the front.',
   cloze_required: 'Add at least one cloze deletion, like {{c1::Paris}}.',
@@ -583,7 +583,7 @@ const MESSAGES: Record<string, string> = {
   too_many_attempts: 'Too many tries. Send a new code.',
   too_many_requests: 'Too many requests. Wait a minute, then try again.',
   sms_failed: "We couldn't text that number. Check it and try again.",
-  network: "Can't reach Mochi. Check your connection and try again.",
+  network: "Can't reach Maple. Check your connection and try again.",
   not_configured: 'Sign-in is not set up here (VITE_API_URL is missing).',
 }
 

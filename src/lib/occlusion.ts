@@ -1,4 +1,4 @@
-// Image occlusion from Anki: a picture with some regions hidden ("which bone is this?"). Mochi
+// Image occlusion from Anki: a picture with some regions hidden ("which bone is this?"). Maple
 // has no occlusion cards, so an import draws the masks onto the picture, in the browser: the
 // front shows the picture with the asked region covered, the back with it outlined.
 //

@@ -1,4 +1,4 @@
-"""Mochi accounts in DynamoDB, keyed by the Cognito user's sub."""
+"""Maple accounts in DynamoDB, keyed by the Cognito user's sub."""
 
 from __future__ import annotations
 

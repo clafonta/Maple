@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
 Description: >-
-  Email forwarding for mochinow.com: Amazon SES receives mail for privacy@mochinow.com,
+  Email forwarding for getmaple.cards: Amazon SES receives mail for privacy@getmaple.cards,
   keeps it briefly in a private S3 bucket, and a Lambda function resends it to one inbox
   (the original sender becomes the Reply-To). Also publishes the MX and DKIM records in
   Route 53. One stack for the domain, shared by every environment.
@@ -9,13 +9,13 @@ Description: >-
 Parameters:
   Domain:
     Type: String
-    Default: mochinow.com
+    Default: getmaple.cards
   HostedZoneId:
     Type: AWS::Route53::HostedZone::Id
     Description: The Route 53 hosted zone for the domain.
   Recipients:
     Type: CommaDelimitedList
-    Default: privacy@mochinow.com
+    Default: privacy@getmaple.cards
     Description: Addresses at the domain whose mail is forwarded.
   ForwardTo:
     Type: String
@@ -115,7 +115,7 @@ Resources:
               StringEquals:
                 aws:SourceAccount: !Ref AWS::AccountId
               ArnLike:
-                aws:SourceArn: !Sub "arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:receipt-rule-set/mochi-mail:receipt-rule/*"
+                aws:SourceArn: !Sub "arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:receipt-rule-set/maple-mail:receipt-rule/*"
           - Sid: DenyInsecureTransport
             Effect: Deny
             Principal: "*"
@@ -164,14 +164,14 @@ Resources:
       Action: lambda:InvokeFunction
       Principal: ses.amazonaws.com
       SourceAccount: !Ref AWS::AccountId
-      SourceArn: !Sub "arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:receipt-rule-set/mochi-mail:receipt-rule/*"
+      SourceArn: !Sub "arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:receipt-rule-set/maple-mail:receipt-rule/*"
 
   # SES has one active rule set per region; activate this one once after the first deploy:
-  #   aws ses set-active-receipt-rule-set --rule-set-name mochi-mail
+  #   aws ses set-active-receipt-rule-set --rule-set-name maple-mail
   RuleSet:
     Type: AWS::SES::ReceiptRuleSet
     Properties:
-      RuleSetName: mochi-mail
+      RuleSetName: maple-mail
 
   ForwardRule:
     Type: AWS::SES::ReceiptRule

@@ -13,7 +13,7 @@ import logging
 
 from botocore.exceptions import ClientError
 
-from mochi_api import accounts, decks, notes, workspaces
+from maple_api import accounts, decks, notes, workspaces
 
 logger = logging.getLogger(__name__)
 

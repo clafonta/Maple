@@ -7,7 +7,7 @@ import boto3
 import pytest
 from moto import mock_aws
 
-from mochi_api import accounts, app, decks, media, notes, starter, study, workspaces
+from maple_api import accounts, app, decks, media, notes, starter, study, workspaces
 
 
 def _table(ddb, name, sk, gsis=()):
@@ -189,7 +189,7 @@ def test_switching_style_adds_and_removes_the_reverse_card(deck):
 def test_delete_note_removes_cards_and_history(deck):
     base, ws, d = deck
     note = add(base, style="basic_reversed")
-    # Rating history from when Mochi scheduled reviews is deleted along with the note.
+    # Rating history from when Maple scheduled reviews is deleted along with the note.
     key = notes.card_key(ws, d, note["id"], 0)
     notes.reviews_table().put_item(
         Item={"ownerId": "user-1", "logKey": f"{key}#2026-12-01T00:00:00.000000+00:00"}
@@ -226,7 +226,7 @@ def test_deck_and_workspace_updates_against_real_expressions(deck):
 
 
 def test_cloze_module():
-    from mochi_api import cloze
+    from maple_api import cloze
 
     text = "{{c1::Paris}} is the capital of {{c2::France::country}}; {{c1::Lyon}} isn't."
     assert cloze.numbers(text) == [1, 2]
@@ -291,7 +291,7 @@ class FakeMessages:
 
 @pytest.fixture
 def claude(monkeypatch):
-    from mochi_api import grading
+    from maple_api import grading
 
     fake = FakeMessages({"verdict": "correct", "feedback": "B is the letter after A."})
     monkeypatch.setattr(grading, "_client", type("Client", (), {"messages": fake})())

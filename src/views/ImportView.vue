@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Import cards into a workspace from a Mochi deck file (.mochi.zip, made by Export), an Anki
+// Import cards into a workspace from a Maple deck file (.maple.zip, made by Export), an Anki
 // package (.apkg or .colpkg, lib/ankiImport) or a Quizlet set pasted as text
 // (lib/quizletImport). Each deck becomes a new deck here (renamed "Name (2)" if the name is
 // taken), with its cards and images. Images are uploaded and checked like any other; a card
@@ -76,7 +76,7 @@ const extraFields = ref(0)
 const source = ref<'file' | 'quizlet'>('file')
 
 const NOT_SUPPORTED =
-  'Choose a Mochi deck file (.mochi.zip) or an Anki deck package (.apkg). For Quizlet, use Paste from Quizlet.'
+  'Choose a Maple deck file (.maple.zip) or an Anki deck package (.apkg). For Quizlet, use Paste from Quizlet.'
 
 async function onPick(e: Event) {
   const file = (e.target as HTMLInputElement).files?.[0]
@@ -94,7 +94,7 @@ async function onPick(e: Event) {
     } catch {
       throw new DeckFileError(NOT_SUPPORTED)
     }
-    if (names.includes('mochi.json')) decks.value = readDeckFile(bytes)
+    if (names.includes('maple.json')) decks.value = readDeckFile(bytes)
     else if (isAnkiPackage(names)) {
       const anki = await readAnkiPackage(bytes)
       extraFields.value = anki.extraFields
@@ -367,7 +367,7 @@ const secondary = `${button} border border-butter-300 bg-white text-stone-700 ho
         >
           <li v-if="result.skippedImages">
             {{ plural(result.skippedImages, 'card was', 'cards were') }} skipped: an image couldn't
-            be used in Mochi.
+            be used in Maple.
           </li>
           <li v-if="result.skippedOther">
             {{ plural(result.skippedOther, 'card was', 'cards were') }} skipped: it couldn't be
@@ -419,7 +419,7 @@ const secondary = `${button} border border-butter-300 bg-white text-stone-700 ho
       <!-- Choose and preview -->
       <template v-else>
         <p class="mt-1 text-stone-600 dark:text-stone-400">
-          Add cards to this workspace from a Mochi deck file, an Anki deck, or a Quizlet set.
+          Add cards to this workspace from a Maple deck file, an Anki deck, or a Quizlet set.
         </p>
         <input
           ref="input"
@@ -522,7 +522,7 @@ const secondary = `${button} border border-butter-300 bg-white text-stone-700 ho
             </button>
             <ul class="mt-4 space-y-2 text-sm text-stone-600 dark:text-stone-400">
               <li>
-                <span class="font-medium text-stone-800 dark:text-stone-200">Mochi deck file</span>
+                <span class="font-medium text-stone-800 dark:text-stone-200">Maple deck file</span>
                 ({{ EXTENSION }}): made with Export on any deck or workspace.
               </li>
               <li>

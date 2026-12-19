@@ -1,6 +1,6 @@
 // The app-wide sign-in state. The session lives in localStorage (see session.ts) and in AWS:
 // Cognito holds the user and the refresh token, DynamoDB holds the account (GET /me).
-// Or, with no account, "device": Mochi on this device only (lib/device), chosen on the home
+// Or, with no account, "device": Maple on this device only (lib/device), chosen on the home
 // page and remembered in localStorage. Signing in leaves device mode; the decks saved on the
 // device can then be moved to the account (MoveDeviceDecks).
 
@@ -19,8 +19,8 @@ import {
 
 type Status = 'loading' | 'signed-out' | 'signed-in' | 'device'
 
-/** Set while using Mochi without an account. */
-export const DEVICE_KEY = 'mochi.device'
+/** Set while using Maple without an account. */
+export const DEVICE_KEY = 'maple.device'
 
 const state = reactive<{ status: Status; account: Account | null }>({
   status: 'loading',
@@ -136,7 +136,7 @@ async function signOut() {
   }
 }
 
-/** Use Mochi without an account: everything is saved in this browser only. */
+/** Use Maple without an account: everything is saved in this browser only. */
 function startDevice() {
   localStorage.setItem(DEVICE_KEY, '1')
   state.status = 'device'
@@ -144,7 +144,7 @@ function startDevice() {
   void navigator.storage?.persist?.().catch(() => false)
 }
 
-/** Stop using Mochi on this device only (after its data is deleted): back to signed out. */
+/** Stop using Maple on this device only (after its data is deleted): back to signed out. */
 function leaveDevice() {
   localStorage.removeItem(DEVICE_KEY)
   if (state.status === 'device') state.status = 'signed-out'

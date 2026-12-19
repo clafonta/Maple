@@ -1,4 +1,4 @@
-// Mochi's API, run in the browser for device-only use (no account): the same routes, answers
+// Maple's API, run in the browser for device-only use (no account): the same routes, answers
 // and rules as the Python API in api/ (workspaces.py, decks.py, notes.py, study.py), with the
 // data in a DeviceStore. The app calls it through fetch, so every screen works unchanged.
 // Not here: sign-in, Claude checking typed answers, and image checks (images never leave the
@@ -246,9 +246,9 @@ export interface DeviceServerOptions {
   base?: string
 }
 
-export const DEVICE_BASE = 'mochi-device:'
+export const DEVICE_BASE = 'maple-device:'
 
-/** A fetch-compatible function answering Mochi's API routes from `store`. */
+/** A fetch-compatible function answering Maple's API routes from `store`. */
 export function deviceServer(store: DeviceStore, options: DeviceServerOptions = {}) {
   const base = options.base ?? DEVICE_BASE
   const urls = new Map<string, string>()

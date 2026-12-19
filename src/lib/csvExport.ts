@@ -45,7 +45,7 @@ export function fileName(name: string): string {
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 80)
-  return `${base || 'mochi-cards'}.csv`
+  return `${base || 'maple-cards'}.csv`
 }
 
 /** Save text as a file through the browser. A BOM helps Excel read UTF-8. */

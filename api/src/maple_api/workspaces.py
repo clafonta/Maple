@@ -16,8 +16,8 @@ from typing import Any
 from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
 
-from mochi_api.accounts import now_iso
-from mochi_api.errors import ApiError
+from maple_api.accounts import now_iso
+from maple_api.errors import ApiError
 
 MAX_WORKSPACES = 25
 MAX_NAME = 60

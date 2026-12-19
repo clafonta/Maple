@@ -4,7 +4,7 @@
 // Careful: `aws amplifygen3 local init` and `local backend add` rewrite this file
 // and drop comments, `routes` and `spa_fallback`. Save a copy before running them.
 {
-  "name": "mochi",
+  "name": "maple",
   "deploy": {
     "install": "npm ci",
     "build": "npm run build",
@@ -18,7 +18,7 @@
   },
   "backend": {
     "auth": {
-      "appName": "Mochi",
+      "appName": "Maple",
       "emailAndPassword": { "enabled": true }
     }
   }

@@ -4,8 +4,8 @@ import json
 import pytest
 from botocore.exceptions import ClientError
 
-from mochi_api import auth
-from mochi_api.phone import mask_phone, normalize_us_phone
+from maple_api import auth
+from maple_api.phone import mask_phone, normalize_us_phone
 
 CFG = auth.CognitoConfig("us-east-1_pool", "client123", "s3cret")
 PHONE = "+14155550134"

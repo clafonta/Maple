@@ -16,8 +16,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from mochi_api import cloze, decks, notes
-from mochi_api.errors import ApiError
+from maple_api import cloze, decks, notes
+from maple_api.errors import ApiError
 
 
 def answer_side(note: dict[str, Any], template: int) -> str:

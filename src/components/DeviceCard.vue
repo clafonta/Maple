@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Home page, using Mochi without an account: where the cards are kept, signing in, and
+// Home page, using Maple without an account: where the cards are kept, signing in, and
 // deleting everything saved on this device.
 import { ref } from 'vue'
 import { ArrowRight, MonitorSmartphone, Trash2 } from '@lucide/vue'
@@ -53,7 +53,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
       </span>
       <div>
         <h2 id="device-title" class="text-xl font-semibold tracking-tight">
-          Using Mochi on this device
+          Using Maple on this device
         </h2>
         <p class="mt-1 text-sm text-stone-500 dark:text-stone-400">
           No account needed. Your cards are saved in this browser only.
@@ -67,7 +67,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
         Clearing this site's data erases them, and Safari can clear them if you don't visit for a
         week. Export a deck to keep a copy.
       </li>
-      <li>Typed answers are checked by Mochi's quick check; Claude checks them with an account.</li>
+      <li>Typed answers are checked by Maple's quick check; Claude checks them with an account.</li>
     </ul>
 
     <RouterLink

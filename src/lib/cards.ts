@@ -1,4 +1,4 @@
-// How notes turn into cards on screen, matching api/src/mochi_api/notes.py.
+// How notes turn into cards on screen, matching api/src/maple_api/notes.py.
 
 import type { CardStyle, NoteFields, NoteImages } from './api'
 

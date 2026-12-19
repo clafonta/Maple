@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // One optional image for a card side: add, replace or remove it. A picked file is shrunk in
-// the browser (lib/images), uploaded at once and checked by the API for content Mochi doesn't
+// the browser (lib/images), uploaded at once and checked by the API for content Maple doesn't
 // allow; the note keeps it when saved. v-model is the
 // image id; `src` shows the current image (a link from the API, or the picked file).
 import { onBeforeUnmount, ref } from 'vue'

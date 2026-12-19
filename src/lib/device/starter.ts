@@ -1,5 +1,5 @@
-// The starter workspaces device-only Mochi begins with, the same as an account's.
-// A copy of STARTER in api/src/mochi_api/starter.py: change both together.
+// The starter workspaces device-only Maple begins with, the same as an account's.
+// A copy of STARTER in api/src/maple_api/starter.py: change both together.
 
 export interface StarterWorkspace {
   name: string

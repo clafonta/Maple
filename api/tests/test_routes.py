@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from mochi_api import accounts, app, auth
+from maple_api import accounts, app, auth
 from tests.test_auth import fake_id_token
 
 PHONE = "+14155550134"

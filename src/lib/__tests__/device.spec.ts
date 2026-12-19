@@ -54,7 +54,7 @@ async function addImage(ws: string, token = T, fetchImpl?: typeof fetch) {
   return upload.id
 }
 
-describe('Mochi on this device', () => {
+describe('Maple on this device', () => {
   it('starts with the starter workspaces, once', async () => {
     const first = (await listWorkspaces(T)).workspaces
     expect(first.map((w) => w.name)).toEqual(['English to Spanish', 'Organic Chemistry'])
@@ -153,7 +153,7 @@ describe('Mochi on this device', () => {
 })
 
 describe('moving device decks into an account', () => {
-  // The account: another in-memory Mochi, reached over "HTTP" like the real API.
+  // The account: another in-memory Maple, reached over "HTTP" like the real API.
   const accountStore = () => memoryStore()
   function account(s: DeviceStore) {
     vi.stubEnv('VITE_API_URL', 'http://account')

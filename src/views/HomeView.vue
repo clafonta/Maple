@@ -10,7 +10,7 @@ import { useAuth } from '@/lib/auth'
 
 const { state, startDevice } = useAuth()
 const router = useRouter()
-/** Asked for the phone sign-in form (signed out, or using Mochi on this device only). */
+/** Asked for the phone sign-in form (signed out, or using Maple on this device only). */
 const signingIn = ref(false)
 
 function withoutAccount() {
@@ -40,8 +40,8 @@ function withoutAccount() {
           </span>
         </h1>
         <p class="mt-5 max-w-prose text-lg text-pretty text-stone-600 dark:text-stone-300">
-          Mochi is a soft, simple flashcard app. Add what you're learning, study whenever you like,
-          and Mochi puts the cards you miss first.
+          Maple is a soft, simple flashcard app. Add what you're learning, study whenever you like,
+          and Maple puts the cards you miss first.
         </p>
       </div>
 
@@ -83,7 +83,7 @@ function withoutAccount() {
     </section>
 
     <!-- What studying looks like: the same screen on a laptop and on a phone -->
-    <section class="relative mt-16 mb-10 sm:mt-24" aria-label="Mochi on a laptop and a phone">
+    <section class="relative mt-16 mb-10 sm:mt-24" aria-label="Maple on a laptop and a phone">
       <figure
         class="w-full overflow-hidden rounded-2xl border border-butter-200 bg-white shadow-xl shadow-butter-900/5 sm:w-[86%] dark:border-stone-800 dark:bg-stone-900 dark:shadow-black/30"
       >
@@ -96,7 +96,7 @@ function withoutAccount() {
           <span class="size-2.5 rounded-full bg-stone-200 dark:bg-stone-700" />
           <span
             class="mx-auto rounded-md bg-butter-50 px-3 py-0.5 text-xs text-stone-400 dark:bg-stone-800 dark:text-stone-500"
-            >mochinow.com</span
+            >getmaple.cards</span
           >
         </div>
         <!-- One image per theme; the hidden one isn't downloaded (lazy). -->

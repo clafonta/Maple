@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="40 48 432 432" width="512" height="512" role="img" aria-label="Maple">
+<title>Maple</title>
+  
+  <rect x="40" y="48" width="432" height="432" rx="96" fill="#FCE6B6"/>
+  <ellipse cx="256" cy="414" rx="132" ry="15" fill="#F0CF8E"/>
+  <path d="M262 336 L259 380" fill="none" stroke="#B07434" stroke-width="58" stroke-linecap="round"/>
+  <path d="M256.0 86.0 L280.0 140.0 L308.0 124.0 L298.0 214.0 L334.0 184.0 L348.0 206.0 L414.0 178.0 L398.0 238.0 L424.0 254.0 L350.0 308.0 L362.0 334.0 L270.0 324.0 L242.0 324.0 L150.0 334.0 L162.0 308.0 L88.0 254.0 L114.0 238.0 L98.0 178.0 L164.0 206.0 L178.0 184.0 L214.0 214.0 L204.0 124.0 L232.0 140.0 Z" fill="none" stroke="#B07434" stroke-width="72" stroke-linejoin="round"/>
+  <path d="M262 336 L259 380" fill="none" stroke="#EDBB6E" stroke-width="26" stroke-linecap="round"/>
+  <path d="M256.0 86.0 L280.0 140.0 L308.0 124.0 L298.0 214.0 L334.0 184.0 L348.0 206.0 L414.0 178.0 L398.0 238.0 L424.0 254.0 L350.0 308.0 L362.0 334.0 L270.0 324.0 L242.0 324.0 L150.0 334.0 L162.0 308.0 L88.0 254.0 L114.0 238.0 L98.0 178.0 L164.0 206.0 L178.0 184.0 L214.0 214.0 L204.0 124.0 L232.0 140.0 Z" fill="#EDBB6E" stroke="#EDBB6E" stroke-width="40" stroke-linejoin="round"/>
+  <circle cx="290" cy="232" r="14.4" fill="#B97835"/>
+  <circle cx="228" cy="284" r="12.6" fill="#B97835"/>
+  <circle cx="300" cy="298" r="13.5" fill="#B97835"/>
+</svg>

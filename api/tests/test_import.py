@@ -1,8 +1,8 @@
-"""Bulk import of notes (from a Mochi deck file)."""
+"""Bulk import of notes (from a Maple deck file)."""
 
 import pytest
 
-from mochi_api import media
+from maple_api import media
 from tests.test_cards import call, deck_count
 from tests.test_images import upload
 

@@ -1,4 +1,4 @@
-// US phone numbers, matching api/src/mochi_api/phone.py: Mochi accepts only US numbers for now.
+// US phone numbers, matching api/src/maple_api/phone.py: Maple accepts only US numbers for now.
 
 const NANP = /^[2-9]\d{2}[2-9]\d{6}$/
 

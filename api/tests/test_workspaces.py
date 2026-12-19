@@ -3,8 +3,8 @@ import json
 import pytest
 from botocore.exceptions import ClientError
 
-from mochi_api import app, workspaces
-from mochi_api.errors import ApiError
+from maple_api import app, workspaces
+from maple_api.errors import ApiError
 
 
 class FakeWorkspaces:

@@ -1,13 +1,13 @@
 # One stack for the domain's mail. Deployed by hand with an admin role (not by CI); pass the
 # inbox at deploy time so it stays out of the repo:
-#   sam deploy --parameter-overrides HostedZoneId=Z0315927YM1TCES1HVPI ForwardTo=<inbox>
+#   sam deploy --parameter-overrides HostedZoneId=Z0069716XI2FQSAXISUO ForwardTo=<inbox>
 version = 0.1
 
 [default.deploy.parameters]
-stack_name = "mochi-mail"
+stack_name = "maple-mail"
 region = "us-east-1"
-s3_bucket = "mochi-sam-artifacts-940895147530-us-east-1"
-s3_prefix = "mochi-mail"
+s3_bucket = "maple-sam-artifacts-940895147530-us-east-1"
+s3_prefix = "maple-mail"
 capabilities = "CAPABILITY_IAM"
 confirm_changeset = false
 fail_on_empty_changeset = false

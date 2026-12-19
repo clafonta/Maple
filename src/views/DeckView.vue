@@ -224,7 +224,7 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
         @cancel="confirmingReset = false"
       >
         <p>
-          Mochi forgets which cards you've missed and which you keep getting right in this deck.
+          Maple forgets which cards you've missed and which you keep getting right in this deck.
           Study stops putting missed cards first, and no card sits a round out: every card starts
           even.
         </p>

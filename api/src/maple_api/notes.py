@@ -11,7 +11,7 @@ Tables (keyed by owner, so every read is scoped to the signed-in user):
   notes    (ownerId, noteKey "<ws>#<deck>#<note>")
   cards    (ownerId, cardKey "<ws>#<deck>#<note>#<template>"), with needsWork (the last
            answer was Again), misses (every Again) and streak (right answers in a row)
-  reviews  (ownerId, logKey "<cardKey>#<reviewed at>"): rating history from when Mochi
+  reviews  (ownerId, logKey "<cardKey>#<reviewed at>"): rating history from when Maple
            scheduled reviews. Nothing is added any more; a card's entries are deleted with it.
 Cards made back then also carry FSRS fields (fsrs, due, dueKey, newKey, ...) and sit in the
 byDue and byNew indexes; nothing reads them now.
@@ -28,9 +28,9 @@ from typing import Any
 
 from boto3.dynamodb.conditions import Key
 
-from mochi_api import cloze, decks, media, workspaces
-from mochi_api.accounts import now_iso
-from mochi_api.errors import ApiError
+from maple_api import cloze, decks, media, workspaces
+from maple_api.accounts import now_iso
+from maple_api.errors import ApiError
 
 STYLES = ("basic", "basic_reversed", "cloze")
 MAX_FIELD = 5000
@@ -497,7 +497,7 @@ MAX_IMPORT = 50  # notes per import request, to stay well inside the API's time 
 def import_notes(
     owner_id: str, workspace_id: str, deck_id: str, body: dict[str, Any]
 ) -> dict[str, int]:
-    """Add up to MAX_IMPORT notes at once (importing a Mochi deck file). Each is checked as for
+    """Add up to MAX_IMPORT notes at once (importing a Maple deck file). Each is checked as for
     one note, images included; nothing is saved unless all of them pass."""
     decks.get_deck(owner_id, workspace_id, deck_id)
     rows = body.get("notes")

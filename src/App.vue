@@ -28,11 +28,11 @@ watch(
         <RouterLink
           to="/"
           class="flex items-center gap-2.5 rounded-xl font-semibold text-stone-800 dark:text-stone-100"
-          aria-label="Mochi home"
+          aria-label="Maple home"
         >
-          <img src="/brand/mochi-icon.svg" alt="" class="size-9 dark:hidden" />
-          <img src="/brand/mochi-icon-dark.svg" alt="" class="hidden size-9 dark:block" />
-          <span class="text-xl tracking-tight">Mochi</span>
+          <img src="/brand/maple-icon.svg" alt="" class="size-9 dark:hidden" />
+          <img src="/brand/maple-icon-dark.svg" alt="" class="hidden size-9 dark:block" />
+          <span class="text-xl tracking-tight">Maple</span>
         </RouterLink>
         <nav class="ml-auto flex items-center gap-1" aria-label="Main">
           <RouterLink
@@ -56,7 +56,7 @@ watch(
       <div
         class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4 py-5 text-xs text-stone-500 sm:px-6 dark:text-stone-400"
       >
-        <p>Mochi · Make it stick</p>
+        <p>Maple · Make it stick</p>
         <nav class="flex flex-wrap gap-x-4 gap-y-1" aria-label="Footer">
           <RouterLink to="/privacy" class="hover:text-stone-800 dark:hover:text-stone-100"
             >Privacy</RouterLink

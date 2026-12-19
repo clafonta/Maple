@@ -27,7 +27,7 @@ from typing import Any
 
 from botocore.exceptions import ClientError
 
-from mochi_api.errors import ApiError
+from maple_api.errors import ApiError
 
 
 class AuthError(ApiError):

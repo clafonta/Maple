@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Study a deck: every card, those that need work first, then the rest shuffled. Answer each
 // card one of three ways (the choice is remembered):
-//   Type   - type the answer; Mochi checks it (and asks Claude when it isn't sure)
+//   Type   - type the answer; Maple checks it (and asks Claude when it isn't sure)
 //   Choose - pick from four answers (decks with enough different answers)
 //   Flip   - reveal the answer and say whether you knew it
 // "Again" brings a card back a few cards later and marks it as needing work; "Got it" clears
@@ -42,7 +42,7 @@ const route = useRoute()
 const router = useRouter()
 
 type Mode = 'type' | 'choose' | 'flip'
-const MODE_KEY = 'mochi.studyMode'
+const MODE_KEY = 'maple.studyMode'
 const MODES: { value: Mode; label: string; hint: string }[] = [
   { value: 'type', label: 'Type', hint: 'Type the answer' },
   { value: 'choose', label: 'Choose', hint: 'Pick from four answers' },
@@ -65,7 +65,7 @@ const mode = ref<Mode>(storedMode())
 const revealed = ref(false)
 const peeking = ref(false) // answer shown, but the card is turned back to the question
 const doneCount = ref(0) // cards answered Got it this round
-const choosingAnswer = ref(false) // Type/Choose: the user overrides Mochi's verdict
+const choosingAnswer = ref(false) // Type/Choose: the user overrides Maple's verdict
 
 // Type
 const typed = ref('')
@@ -79,7 +79,7 @@ const grading = ref(false) // asking Claude about a typed answer
 const answerField = ref<HTMLInputElement>()
 // Choose
 const picked = ref<number | null>(null)
-// Type and Choose: Mochi's verdict on the answer given (true: Again)
+// Type and Choose: Maple's verdict on the answer given (true: Again)
 const autoAgain = ref<boolean | null>(null)
 const continueButton = ref<HTMLButtonElement>()
 /** The last move went back (← or Undo): the cards slide top-down instead of bottom-up. */
@@ -946,7 +946,7 @@ watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
           </li>
         </ol>
 
-        <!-- After a typed or chosen answer: continue, with Mochi's verdict -->
+        <!-- After a typed or chosen answer: continue, with Maple's verdict -->
         <div v-if="answered && !choosingAnswer">
           <button
             ref="continueButton"

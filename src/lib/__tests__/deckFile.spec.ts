@@ -52,16 +52,16 @@ describe('deck files', () => {
   })
 
   it('refuses files that are not deck files', () => {
-    expect(() => readDeckFile(strToU8('hello'))).toThrow(/isn't a Mochi deck file/)
-    expect(() => readDeckFile(zipSync({ 'other.txt': strToU8('x') }))).toThrow(/isn't a Mochi/)
-    expect(() => readDeckFile(zipSync({ 'mochi.json': strToU8('{bad') }))).toThrow(/damaged/)
-    const newer = JSON.stringify({ format: 'mochi-deck-file', version: 99, decks: [] })
-    expect(() => readDeckFile(zipSync({ 'mochi.json': strToU8(newer) }))).toThrow(/newer Mochi/)
+    expect(() => readDeckFile(strToU8('hello'))).toThrow(/isn't a Maple deck file/)
+    expect(() => readDeckFile(zipSync({ 'other.txt': strToU8('x') }))).toThrow(/isn't a Maple/)
+    expect(() => readDeckFile(zipSync({ 'maple.json': strToU8('{bad') }))).toThrow(/damaged/)
+    const newer = JSON.stringify({ format: 'maple-deck-file', version: 99, decks: [] })
+    expect(() => readDeckFile(zipSync({ 'maple.json': strToU8(newer) }))).toThrow(/newer Maple/)
   })
 
   it('skips cards it cannot read and ignores unknown files', () => {
     const doc = {
-      format: 'mochi-deck-file',
+      format: 'maple-deck-file',
       version: 1,
       decks: [
         {
@@ -75,7 +75,7 @@ describe('deck files', () => {
       ],
     }
     const decks = readDeckFile(
-      zipSync({ 'mochi.json': strToU8(JSON.stringify(doc)), 'evil.js': strToU8('x') }),
+      zipSync({ 'maple.json': strToU8(JSON.stringify(doc)), 'evil.js': strToU8('x') }),
     )
     expect(decks[0]!.notes).toEqual([
       {
@@ -90,7 +90,7 @@ describe('deck files', () => {
   })
 
   it('names files and finds free deck names', () => {
-    expect(deckFileName('Spanish.csv')).toBe('Spanish.mochi.zip')
+    expect(deckFileName('Spanish.csv')).toBe('Spanish.maple.zip')
     expect(freeName('Verbs', ['Nouns'])).toBe('Verbs')
     expect(freeName('Verbs', ['verbs', 'Verbs (2)'])).toBe('Verbs (3)')
     expect(freeName('x'.repeat(100), ['x'.repeat(100)])).toHaveLength(100)

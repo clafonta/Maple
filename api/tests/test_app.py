@@ -1,6 +1,6 @@
 import json
 
-from mochi_api.app import handler
+from maple_api.app import handler
 
 
 def http_event(method: str, path: str) -> dict:
@@ -8,13 +8,13 @@ def http_event(method: str, path: str) -> dict:
 
 
 def test_health_ok(monkeypatch):
-    monkeypatch.setenv("MOCHI_ENV", "test")
+    monkeypatch.setenv("MAPLE_ENV", "test")
     res = handler(http_event("GET", "/health"), None)
     assert res["statusCode"] == 200
     body = json.loads(res["body"])
     assert body == {
         "status": "ok",
-        "service": "mochi-api",
+        "service": "maple-api",
         "version": "0.1.0",
         "environment": "test",
     }

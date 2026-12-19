@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
 Description: >-
-  Mochi Python API (HTTP API + Lambda) and phone-number accounts (Cognito user pool with
+  Maple Python API (HTTP API + Lambda) and phone-number accounts (Cognito user pool with
   passwordless SMS codes sent through AWS End User Messaging Notify, DynamoDB accounts).
   One stack per Amplify environment.
 
@@ -17,7 +17,7 @@ Parameters:
     AllowedPattern: "notify-[0-9a-f]{32}"
     Description: >-
       The AWS End User Messaging Notify configuration that sends sign-in codes (display name
-      "Mochi", US only). Created once with the CLI and shared by both environments.
+      "Maple", US only). Created once with the CLI and shared by both environments.
 
 Conditions:
   IsProduction: !Equals [!Ref Environment, production]
@@ -30,7 +30,7 @@ Globals:
     Timeout: 20
     Environment:
       Variables:
-        MOCHI_ENV: !Ref Environment
+        MAPLE_ENV: !Ref Environment
         LOG_LEVEL: INFO
 
 Resources:
@@ -60,7 +60,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       CodeUri: src/
-      Handler: mochi_api.app.handler
+      Handler: maple_api.app.handler
       # Lambda's CPU grows with memory. At 256 MB, loading the Anthropic SDK to check an answer
       # with Claude took longer than the 20-second timeout; 1024 MB also speeds up every route.
       MemorySize: 1024
@@ -103,8 +103,8 @@ Resources:
                 - s3:GetObjectTagging
                 - s3:DeleteObject
                 - s3:DeleteObjectTagging
-              Resource: !Sub arn:${AWS::Partition}:s3:::mochi-media-${Environment}-${AWS::AccountId}/img/*
-            # Checking uploaded images for content Mochi doesn't allow (it has no resource ARNs).
+              Resource: !Sub arn:${AWS::Partition}:s3:::maple-media-${Environment}-${AWS::AccountId}/img/*
+            # Checking uploaded images for content Maple doesn't allow (it has no resource ARNs).
             - Sid: ModerateCardImages
               Effect: Allow
               Action: rekognition:DetectModerationLabels
@@ -112,7 +112,7 @@ Resources:
             - Sid: ListCardImages
               Effect: Allow
               Action: s3:ListBucket
-              Resource: !Sub arn:${AWS::Partition}:s3:::mochi-media-${Environment}-${AWS::AccountId}
+              Resource: !Sub arn:${AWS::Partition}:s3:::maple-media-${Environment}-${AWS::AccountId}
             - Sid: ReadAppClientSecret
               Effect: Allow
               Action: cognito-idp:DescribeUserPoolClient
@@ -323,14 +323,14 @@ Resources:
   # ---------------------------------------------------------------- card images
 
   # Private: the browser uploads with signed forms and shows images through signed links
-  # (api/src/mochi_api/media.py). Uploads start tagged state=pending and are deleted after a
+  # (api/src/maple_api/media.py). Uploads start tagged state=pending and are deleted after a
   # day unless a note saves them.
   MediaBucket:
     Type: AWS::S3::Bucket
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
-      BucketName: !Sub mochi-media-${Environment}-${AWS::AccountId}
+      BucketName: !Sub maple-media-${Environment}-${AWS::AccountId}
       PublicAccessBlockConfiguration:
         BlockPublicAcls: true
         BlockPublicPolicy: true
@@ -568,7 +568,7 @@ Resources:
           Mutable: true
       Policies:
         SignInPolicy:
-          # PASSWORD stays listed because Cognito requires it; Mochi users have no password.
+          # PASSWORD stays listed because Cognito requires it; Maple users have no password.
           AllowedFirstAuthFactors: [PASSWORD, SMS_OTP]
       AccountRecoverySetting:
         RecoveryMechanisms:
@@ -580,7 +580,7 @@ Resources:
           LambdaArn: !GetAtt SmsSenderFunction.Arn
           LambdaVersion: V1_0
       UserPoolTags:
-        project: mochi
+        project: maple
         environment: !Ref Environment
 
   UserPoolClient:
@@ -658,7 +658,7 @@ Resources:
             Resource: "*"
       Tags:
         - Key: project
-          Value: mochi
+          Value: maple
 
   SmsCodeKeyAlias:
     Type: AWS::KMS::Alias

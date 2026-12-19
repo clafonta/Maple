@@ -5,7 +5,7 @@ import { ref, watch } from 'vue'
 
 export type ThemePreference = 'system' | 'light' | 'dark'
 
-const KEY = 'mochi.theme'
+const KEY = 'maple.theme'
 const media = window.matchMedia('(prefers-color-scheme: dark)')
 
 function saved(): ThemePreference {

@@ -7,7 +7,7 @@ so every key is scoped to the signed-in user, and deleting a workspace deletes i
 Uploading: the browser asks for an upload (new_upload), then posts the file straight to S3
 with the signed form, which only accepts an image of one of TYPES, up to MAX_BYTES, tagged
 state=pending. The browser then asks for it to be checked (check): Amazon Rekognition looks
-for content Mochi doesn't allow (BLOCKED); a flagged image is deleted at once, and one that
+for content Maple doesn't allow (BLOCKED); a flagged image is deleted at once, and one that
 passes is tagged moderation=passed. Only a checked image can be saved on a note (keep), which
 drops state=pending. The bucket's lifecycle rule deletes pending images after a day, so
 uploads that were never saved clean themselves up.
@@ -25,7 +25,7 @@ from typing import Any
 
 from botocore.exceptions import ClientError
 
-from mochi_api.errors import ApiError
+from maple_api.errors import ApiError
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +38,7 @@ PENDING = "<Tagging><TagSet><Tag><Key>state</Key><Value>pending</Value></Tag></T
 CACHE = "private, max-age=31536000, immutable"  # an image never changes; a new one gets a new id
 
 
-# What Mochi doesn't allow, by Rekognition moderation label (a label is blocked when it, or
+# What Maple doesn't allow, by Rekognition moderation label (a label is blocked when it, or
 # the label it belongs to, is here). Explicit content, graphic violence and gore, disturbing
 # imagery and hate symbols are blocked. Non-explicit nudity (art, anatomy), swimwear, alcohol,
 # tobacco, drugs and weapons on their own are allowed: they have a place in study cards.
@@ -79,7 +79,7 @@ def rekognition():
 
 
 def blocked_labels(labels: list[dict[str, Any]]) -> list[str]:
-    """The names of detected labels Mochi blocks."""
+    """The names of detected labels Maple blocks."""
     return sorted(
         {
             label["Name"]
@@ -135,7 +135,7 @@ def _head(k: str) -> dict[str, Any]:
 
 
 def check(owner_id: str, workspace_id: str, image_id: str) -> None:
-    """Check an uploaded image for content Mochi doesn't allow. A flagged image is deleted and
+    """Check an uploaded image for content Maple doesn't allow. A flagged image is deleted and
     refused (image_not_allowed); one that passes is marked, so a note can keep it."""
     k = key(owner_id, workspace_id, image_id)
     _head(k)

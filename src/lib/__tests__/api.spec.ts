@@ -18,7 +18,7 @@ afterEach(() => vi.unstubAllEnvs())
 describe('getHealth', () => {
   it('calls /health on VITE_API_URL without a doubled slash', async () => {
     vi.stubEnv('VITE_API_URL', 'https://api.example.com/')
-    const body = { status: 'ok', service: 'mochi-api', version: '0.1.0', environment: 'test' }
+    const body = { status: 'ok', service: 'maple-api', version: '0.1.0', environment: 'test' }
     const fetchImpl = vi
       .fn<typeof fetch>()
       .mockResolvedValue(new Response(JSON.stringify(body), { status: 200 }))

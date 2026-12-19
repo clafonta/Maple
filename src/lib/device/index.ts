@@ -1,4 +1,4 @@
-// Device-only Mochi: using the app without an account. Everything stays in this browser.
+// Device-only Maple: using the app without an account. Everything stays in this browser.
 // API calls made with DEVICE_TOKEN go to the in-browser server (server.ts) instead of AWS.
 
 import { DEVICE_BASE, deviceServer, type DeviceServerOptions } from './server'

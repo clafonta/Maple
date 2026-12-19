@@ -6,9 +6,9 @@ import LegalPage from '@/components/LegalPage.vue'
 <template>
   <LegalPage title="Privacy" updated="December 17, 2026">
     <p>
-      Mochi is a simple flashcard app. This page explains what we keep about you, why, and who else
+      Maple is a simple flashcard app. This page explains what we keep about you, why, and who else
       handles it. The short version: we keep your phone number and the cards you write, we use them
-      only to run Mochi, and we don't sell or share them for advertising.
+      only to run Maple, and we don't sell or share them for advertising.
     </p>
 
     <h2>What we keep</h2>
@@ -18,24 +18,24 @@ import LegalPage from '@/components/LegalPage.vue'
         when you joined and last signed in.
       </li>
       <li>
-        <strong>What you make in Mochi:</strong> your workspaces, decks and cards (including any
+        <strong>What you make in Maple:</strong> your workspaces, decks and cards (including any
         images you add to them), and, for each card, how often you've missed it, so Study can show
         those cards first. Images are private to your account and are deleted with their card. When
-        you upload an image, Amazon Rekognition (an AWS service) checks it for content Mochi doesn't
+        you upload an image, Amazon Rekognition (an AWS service) checks it for content Maple doesn't
         allow. AWS doesn't keep the images it checks or use them to improve its services.
       </li>
       <li>
         <strong>In your browser:</strong> your sign-in session and a few settings (light or dark
-        theme, your study mode), so the next visit picks up where you left off. Mochi uses no
+        theme, your study mode), so the next visit picks up where you left off. Maple uses no
         advertising or tracking cookies and no analytics.
       </li>
     </ul>
 
-    <h2>Using Mochi without an account</h2>
+    <h2>Using Maple without an account</h2>
     <p>
-      You can use Mochi on one device without a phone number. Then your workspaces, decks, cards and
-      images are saved only in that browser's storage; nothing is sent to Mochi or AWS, and typed
-      answers are checked on your device, not by Claude. Clearing the browser's data for Mochi
+      You can use Maple on one device without a phone number. Then your workspaces, decks, cards and
+      images are saved only in that browser's storage; nothing is sent to Maple or AWS, and typed
+      answers are checked on your device, not by Claude. Clearing the browser's data for Maple
       deletes them. If you later sign in, you can choose to move them into your account, and from
       then on they're kept as described above.
     </p>
@@ -49,7 +49,7 @@ import LegalPage from '@/components/LegalPage.vue'
 
     <h2>Checking typed answers</h2>
     <p>
-      When you study by typing, Mochi may ask an AI model (Claude, from Anthropic, run on Amazon
+      When you study by typing, Maple may ask an AI model (Claude, from Anthropic, run on Amazon
       Bedrock) whether your answer means the same as the card's answer. Only that card's text and
       what you typed are sent, for that one check. Neither is stored by the check or used to train
       models.
@@ -57,7 +57,7 @@ import LegalPage from '@/components/LegalPage.vue'
 
     <h2>Who handles your data</h2>
     <p>
-      Mochi runs on Amazon Web Services (AWS) in the United States: AWS stores your account and
+      Maple runs on Amazon Web Services (AWS) in the United States: AWS stores your account and
       cards, sends the sign-in texts and runs the answer check. We don't sell your information or
       share it with anyone else, unless the law requires it.
     </p>
@@ -69,18 +69,18 @@ import LegalPage from '@/components/LegalPage.vue'
       <li>Sign out to remove your session from this browser.</li>
       <li>
         To delete your account and everything in it, email
-        <a href="mailto:privacy@mochinow.com">privacy@mochinow.com</a> with the phone number on the
-        account. We may text that number to make sure the request is yours.
+        <a href="mailto:privacy@getmaple.cards">privacy@getmaple.cards</a> with the phone number on
+        the account. We may text that number to make sure the request is yours.
       </li>
     </ul>
 
     <h2>Children</h2>
-    <p>Mochi isn't meant for children under 13, and we don't knowingly keep their information.</p>
+    <p>Maple isn't meant for children under 13, and we don't knowingly keep their information.</p>
 
     <h2>Contact</h2>
     <p>
       Questions about your privacy or your data: email
-      <a href="mailto:privacy@mochinow.com">privacy@mochinow.com</a>.
+      <a href="mailto:privacy@getmaple.cards">privacy@getmaple.cards</a>.
     </p>
 
     <h2>Changes</h2>

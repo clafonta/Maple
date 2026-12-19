@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Workspaces, signed in: decks saved on this device (from using Mochi without an account) can
+// Workspaces, signed in: decks saved on this device (from using Maple without an account) can
 // move to the account. Shown until they're moved or put off for this visit.
 import { onMounted, ref } from 'vue'
 import { LoaderCircle, MonitorSmartphone, Trash2 } from '@lucide/vue'
@@ -10,7 +10,7 @@ import { clearDevice, deviceSummary } from '@/lib/device'
 import { moveDeviceDecks, type MoveProgress, type MoveResult } from '@/lib/device/move'
 
 const emit = defineEmits<{ moved: [] }>()
-const LATER_KEY = 'mochi.moveLater'
+const LATER_KEY = 'maple.moveLater'
 
 const { state } = useAuth()
 const summary = ref<{ decks: number; cards: number } | null>(null)
@@ -91,7 +91,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
               v-if="result.skipped"
               >; {{ plural(result.skipped, 'deck') }} you already had stayed as they were</template
             >.<template v-if="result.imagesRefused">
-              {{ plural(result.imagesRefused, 'image') }} couldn't be used in Mochi, so those cards
+              {{ plural(result.imagesRefused, 'image') }} couldn't be used in Maple, so those cards
               came without them.</template
             >
             Which cards needed work starts fresh.

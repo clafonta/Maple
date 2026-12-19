@@ -34,7 +34,7 @@ async function onSignOut() {
   >
     <h2 id="account-title" class="text-xl font-semibold tracking-tight">You're signed in</h2>
     <p class="mt-1 text-sm text-stone-500 dark:text-stone-400">
-      Mochi remembers you on this device. Your decks live in your workspaces.
+      Maple remembers you on this device. Your decks live in your workspaces.
     </p>
 
     <dl class="mt-6 space-y-3 text-sm">

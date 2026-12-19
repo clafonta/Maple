@@ -1,8 +1,8 @@
-"""Cognito custom SMS sender: delivers Mochi's sign-in codes through AWS End User Messaging Notify.
+"""Cognito custom SMS sender: delivers Maple's sign-in codes through AWS End User Messaging Notify.
 
 Cognito generates each code, encrypts it with the stack's KMS key (AWS Encryption SDK) and
 invokes this function instead of sending the text itself. Notify sends it from AWS-managed
-numbers with a pre-approved template, so Mochi needs no phone number or carrier registration.
+numbers with a pre-approved template, so Maple needs no phone number or carrier registration.
 """
 
 from __future__ import annotations
@@ -16,13 +16,13 @@ from typing import Any
 logger = logging.getLogger()
 logger.setLevel(os.environ.get("LOG_LEVEL", "INFO"))
 
-# "Mochi: your one-time verification code is {{code}}. Please do not share this message.
+# "Maple: your one-time verification code is {{code}}. Please do not share this message.
 # Sent by Notify." Templates 005 and 006 are listed for the Basic tier, but Notify rejects them
 # for this configuration (INVALID_PARAMETER templateId); check a new one with --dry-run first.
 TEMPLATE_ID = os.environ.get("NOTIFY_TEMPLATE_ID", "notify-code-verification-english-001")
 
 # Triggers that carry a code for the user. AdminCreateUser carries a temporary password,
-# which Mochi never uses (users sign up themselves, without passwords).
+# which Maple never uses (users sign up themselves, without passwords).
 CODE_TRIGGERS = {
     "CustomSMSSender_SignUp",
     "CustomSMSSender_ResendCode",

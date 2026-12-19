@@ -1,7 +1,7 @@
 [project]
-name = "mochi-api"
+name = "maple-api"
 version = "0.1.0"
-description = "Mochi Python API (AWS Lambda behind an API Gateway HTTP API)"
+description = "Maple Python API (AWS Lambda behind an API Gateway HTTP API)"
 requires-python = ">=3.13,<3.14"  # matches the Lambda runtime in template.yaml
 dependencies = [
     "anthropic[bedrock]>=2.21.0",

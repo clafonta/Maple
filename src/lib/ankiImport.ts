@@ -1,5 +1,5 @@
 // Reading an Anki package (.apkg, or a whole-collection .colpkg) in the browser, into the same
-// decks-of-cards shape as a Mochi deck file, so the Import page treats both alike.
+// decks-of-cards shape as a Maple deck file, so the Import page treats both alike.
 //
 // A package is a zip holding the collection (an SQLite database) and its media. Two layouts:
 // - Older Anki: collection.anki2 or .anki21; note types and decks are JSON in the col table;
@@ -8,7 +8,7 @@
 //   and decks have their own tables; `media` is a zstd-compressed protobuf list, and each
 //   media file is zstd-compressed too. These packages also hold a placeholder collection.anki2.
 //
-// Each note becomes one Mochi card: its first field is the front and its second the back (a
+// Each note becomes one Maple card: its first field is the front and its second the back (a
 // cloze note's Text and Back Extra), as plain text, with the first image in each side as that
 // side's image. Note types with two or more card templates become Basic + reversed. Sounds,
 // other fields and review history aren't imported.
@@ -146,7 +146,7 @@ export function htmlToText(html: string): { text: string; images: string[] } {
   return { text: text.slice(0, MAX_FIELD), images }
 }
 
-/** Cloze text without empty deletions like {{c4::}}, which Anki ignores and Mochi refuses. */
+/** Cloze text without empty deletions like {{c4::}}, which Anki ignores and Maple refuses. */
 export function dropEmptyClozes(text: string): string {
   return text.replace(/\{\{c\d+::\s*(::[^}]*)?\}\}/g, '').trim()
 }
@@ -270,7 +270,7 @@ function readDeckNames(db: Database, modern: boolean): Map<string, string> {
   return names
 }
 
-/** Mochi's name for an Anki deck: subdecks as "Parent / Child", at most 100 characters. */
+/** Maple's name for an Anki deck: subdecks as "Parent / Child", at most 100 characters. */
 export function deckName(anki: string): string {
   const name =
     anki
@@ -366,7 +366,7 @@ export async function readAnkiPackage(bytes: Uint8Array, sql?: SqlJsStatic): Pro
     db.close()
   }
 
-  // Each note as Mochi cards, its images named by file for now.
+  // Each note as Maple cards, its images named by file for now.
   type Ref =
     | { file: string }
     | { file: string; mask: string }

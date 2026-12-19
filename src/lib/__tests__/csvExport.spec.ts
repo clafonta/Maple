@@ -34,7 +34,7 @@ describe('csvCell', () => {
 
 it('fileName strips characters file systems refuse', () => {
   expect(fileName('Spanish: verbs/irregular?')).toBe('Spanish verbs irregular.csv')
-  expect(fileName('***')).toBe('mochi-cards.csv')
+  expect(fileName('***')).toBe('maple-cards.csv')
 })
 
 describe('buildCsv', () => {

@@ -1,4 +1,4 @@
-"""US phone numbers: Mochi accepts only North American numbers in the US for now."""
+"""US phone numbers: Maple accepts only North American numbers in the US for now."""
 
 from __future__ import annotations
 
