@@ -91,12 +91,20 @@ async function removePublished(deck: LibraryDeck) {
   }
 }
 const searching = computed(() => !!query.value.trim() || !!topic.value)
-// A link pasted with text after it (as the Mac's share sheet once copied it) still finds the
-// deck: ids are letters, digits, - and _, so the id is what comes before anything else.
-const deckIdInLink = computed(() => props.deckId?.match(/^[A-Za-z0-9_-]+/)?.[0])
+// A link pasted with text after it (as the Mac's share sheet copied it; the address bar joins
+// the lines, so the text runs into the id) still finds the deck: the longest deck id the link
+// starts with, once the published decks are in. The address is then cleaned up.
+const deckIdInLink = computed(() => {
+  const id = props.deckId
+  if (!id || allDecks.value.some((d) => d.id === id)) return id
+  return allDecks.value
+    .map((d) => d.id)
+    .filter((known) => id.startsWith(known))
+    .sort((x, y) => y.length - x.length)[0]
+})
 watch(
-  deckIdInLink,
-  (id) => {
+  [deckIdInLink, loaded],
+  ([id]) => {
     if (id && id !== props.deckId)
       void router.replace({ name: 'library-deck', params: { deckId: id } })
   },
