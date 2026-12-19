@@ -583,6 +583,30 @@ export function deviceServer(store: DeviceStore, options: DeviceServerOptions = 
     return { card: publicCard(n, card), needsWorkBefore, streakBefore }
   }
 
+  /** As notes.move_deck: the deck, its notes, progress and images go to another workspace. */
+  async function moveDeck(wsId: string, deckId: string, body: Record<string, unknown>) {
+    const to = typeof body.workspaceId === 'string' ? body.workspaceId : ''
+    if (!to) throw new Refused('invalid_workspace', 400)
+    await workspace(to)
+    const d = await deck(wsId, deckId)
+    if (to === wsId) return d
+    const existing = await store.where<DeckRecord>('decks', 'workspaceId', to)
+    if (existing.length >= MAX_DECKS) throw new Refused('deck_limit', 409)
+    const taken = (name: string) => existing.some((e) => fold(e.name) === fold(name))
+    let name = d.name
+    for (let n = 2; taken(name); n++) name = `${d.name.slice(0, 100 - ` (${n})`.length)} (${n})`
+    for (const n of await store.where<NoteRecord>('notes', 'deckId', deckId)) {
+      for (const id of [n.frontImage, n.backImage]) {
+        const img = id ? await store.get<ImageRecord>('images', id) : undefined
+        if (img) await store.put('images', { ...img, workspaceId: to })
+      }
+      await store.put('notes', { ...n, workspaceId: to })
+    }
+    const moved: DeckRecord = { ...d, workspaceId: to, name, updatedAt: now() }
+    await store.put('decks', moved)
+    return moved
+  }
+
   async function reset(wsId: string, deckId: string) {
     await deck(wsId, deckId)
     let cleared = 0
@@ -755,6 +779,12 @@ export function deviceServer(store: DeviceStore, options: DeviceServerOptions = 
       },
     ],
     ['POST', new RegExp(`^${D}/reset$`), 200, ([w, d]) => reset(w!, d!)],
+    [
+      'POST',
+      new RegExp(`^${D}/move$`),
+      200,
+      async ([w, d], b) => ({ deck: publicDeck(await moveDeck(w!, d!, b)) }),
+    ],
     ['POST', new RegExp(`^${D}/cards/${S}/answer$`), 200, ([w, d, c], b) => answer(w!, d!, c!, b)],
     [
       'POST',

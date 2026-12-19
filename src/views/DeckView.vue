@@ -1,16 +1,20 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
-import { ChevronRight, Download, LoaderCircle, Pencil, RotateCcw } from '@lucide/vue'
+import { RouterLink, useRouter } from 'vue-router'
+import { ChevronRight, Download, FolderInput, LoaderCircle, Pencil, RotateCcw } from '@lucide/vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import DeckForm from '@/components/DeckForm.vue'
 import DeckNotes from '@/components/DeckNotes.vue'
 import OverflowMenu, { type MenuItem } from '@/components/OverflowMenu.vue'
+import SelectField from '@/components/SelectField.vue'
 import {
   ApiError,
+  createWorkspace,
   errorMessage,
   getDeck,
   getWorkspace,
+  listWorkspaces,
+  moveDeck,
   resetDeck,
   updateDeck,
   type Deck,
@@ -28,13 +32,70 @@ const props = defineProps<{ id: string; deckId: string }>()
  * cards.
  */
 const moreActions = computed<MenuItem[]>(() => {
-  if ((deck.value?.cardCount ?? 0) === 0) return []
+  const move: MenuItem = {
+    label: 'Move to another workspace',
+    onSelect: askMove,
+    icon: FolderInput,
+  }
+  if ((deck.value?.cardCount ?? 0) === 0) return [move]
   const params = { id: props.id, deckId: props.deckId }
   return [
+    move,
     { label: 'Export cards', to: { name: 'deck-export', params }, icon: Download },
     { label: 'Reset progress', onSelect: askReset, icon: RotateCcw, danger: true },
   ]
 })
+
+// ------------------------------------------------------------------ move
+// To another workspace, or a new one named here. Cards, progress and images go with it.
+
+const router = useRouter()
+const NEW = '__new__'
+const moving = ref(false)
+const moveBusy = ref(false)
+const moveError = ref('')
+const otherWorkspaces = ref<Workspace[] | null>(null)
+const moveTarget = ref('')
+const newWorkspaceName = ref('')
+
+async function askMove() {
+  moveError.value = ''
+  newWorkspaceName.value = ''
+  otherWorkspaces.value = null
+  moving.value = true
+  try {
+    const all = (await authed((t) => listWorkspaces(t))).workspaces
+    otherWorkspaces.value = all.filter((w) => w.id !== props.id)
+    moveTarget.value = otherWorkspaces.value[0]?.id ?? NEW
+  } catch (err) {
+    moveError.value = errorMessage(err)
+  }
+}
+
+async function confirmMove() {
+  if (moveBusy.value || !otherWorkspaces.value) return
+  const name = newWorkspaceName.value.trim()
+  if (moveTarget.value === NEW && !name) {
+    moveError.value = 'Name the new workspace.'
+    return
+  }
+  moveBusy.value = true
+  moveError.value = ''
+  try {
+    const target =
+      moveTarget.value === NEW
+        ? (await authed((t) => createWorkspace(t, name))).workspace
+        : otherWorkspaces.value.find((w) => w.id === moveTarget.value)!
+    const moved = (await authed((t) => moveDeck(t, props.id, props.deckId, target.id))).deck
+    moving.value = false
+    toast.success(`Moved “${moved.name}” to ${target.name}.`)
+    await router.replace({ name: 'deck', params: { id: target.id, deckId: moved.id } })
+  } catch (err) {
+    moveError.value = errorMessage(err)
+  } finally {
+    moveBusy.value = false
+  }
+}
 
 // ------------------------------------------------------------------ reset
 // Forget which cards were missed, so Study stops putting them first. Asked in a dialog that
@@ -211,6 +272,48 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
       </div>
 
       <DeckNotes :key="resetCount" :workspace-id="id" :deck-id="deckId" @loaded="notes = $event" />
+
+      <ConfirmDialog
+        :open="moving"
+        :title="`Move ${deck.name}`"
+        confirm-label="Move deck"
+        busy-label="Moving"
+        tone="primary"
+        :icon="FolderInput"
+        :busy="moveBusy"
+        :error="moveError"
+        @confirm="confirmMove"
+        @cancel="moving = false"
+      >
+        <p>Its cards, progress and images go with it.</p>
+        <template v-if="otherWorkspaces">
+          <label for="move-target" class="mt-4 block text-sm font-medium">Move to</label>
+          <SelectField id="move-target" v-model="moveTarget" class="mt-1">
+            <option v-for="w in otherWorkspaces" :key="w.id" :value="w.id">{{ w.name }}</option>
+            <option :value="NEW">New workspace…</option>
+          </SelectField>
+          <template v-if="moveTarget === NEW">
+            <label for="move-new-name" class="mt-3 block text-sm font-medium">
+              New workspace name
+            </label>
+            <input
+              id="move-new-name"
+              v-model="newWorkspaceName"
+              type="text"
+              maxlength="60"
+              autocomplete="off"
+              placeholder="General"
+              class="mt-1 w-full rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-stone-900 outline-none transition placeholder:text-stone-400 focus:border-butter-500 focus:ring-4 focus:ring-butter-200 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100 dark:placeholder:text-stone-500 dark:focus:border-butter-400 dark:focus:ring-butter-400/20"
+              @keydown.enter.prevent="confirmMove"
+            />
+          </template>
+        </template>
+        <LoaderCircle
+          v-else-if="!moveError"
+          class="mt-4 size-5 animate-spin text-butter-600"
+          aria-label="Loading"
+        />
+      </ConfirmDialog>
 
       <ConfirmDialog
         :open="confirmingReset"

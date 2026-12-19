@@ -90,6 +90,24 @@ def _name_taken(items: list[dict[str, Any]], name: str, except_deck: str | None 
     return any(i["name"].casefold() == folded and i["deckId"] != except_deck for i in items)
 
 
+def free_name(items: list[dict[str, Any]], name: str, except_deck: str | None = None) -> str:
+    """The name, or "Name (2)", "Name (3)"... when a deck in `items` already has it."""
+    if not _name_taken(items, name, except_deck):
+        return name
+    n = 2
+    while True:
+        suffix = f" ({n})"
+        candidate = name[: MAX_NAME - len(suffix)] + suffix
+        if not _name_taken(items, candidate, except_deck):
+            return candidate
+        n += 1
+
+
+def in_workspace(owner_id: str, workspace_id: str, tbl=None) -> list[dict[str, Any]]:
+    """The raw deck items of a workspace (no ownership check)."""
+    return _in_workspace(owner_id, workspace_id, tbl or table())
+
+
 def list_decks(owner_id: str, workspace_id: str, tbl=None, ws_tbl=None) -> list[dict[str, Any]]:
     """The workspace's decks, sorted by name. 404 if the workspace isn't the owner's."""
     workspaces.get_workspace(owner_id, workspace_id, ws_tbl)

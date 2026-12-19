@@ -10,6 +10,7 @@ import {
   deleteWorkspace,
   gradeAnswer,
   importNotes,
+  moveDeck,
   listDecks,
   listNotes,
   listWorkspaces,
@@ -55,6 +56,27 @@ async function addImage(ws: string, token = T, fetchImpl?: typeof fetch) {
 }
 
 describe('Maple on this device', () => {
+  it('moves a deck to another workspace, cards, progress and images too', async () => {
+    const { ws, deck } = await workspaceAndDeck()
+    const img = await addImage(ws)
+    const { note } = await createNote(T, ws, deck, {
+      fields: { front: 'Nucleus', back: 'x', backImage: img },
+    })
+    await answerCard(T, ws, deck, note.cards[0]!.id, { again: true })
+    const { workspace: to } = await createWorkspace(T, 'Archive')
+    await createDeck(T, to.id, { name: 'cells' })
+
+    const { deck: moved } = await moveDeck(T, ws, deck, to.id)
+    expect(moved).toMatchObject({ id: deck, workspaceId: to.id, name: 'Cells (2)', cardCount: 1 })
+    expect((await listDecks(T, ws)).decks).toEqual([])
+    const [n] = (await listNotes(T, to.id, deck)).notes
+    expect(n!.cards[0]!.needsWork).toBe(true)
+    expect(n!.images.back).toBeTruthy()
+    await expect(moveDeck(T, to.id, deck, 'f'.repeat(32))).rejects.toMatchObject({
+      code: 'workspace_not_found',
+    })
+  })
+
   it('starts with the starter workspaces, once', async () => {
     const first = (await listWorkspaces(T)).workspaces
     expect(first.map((w) => w.name)).toEqual([

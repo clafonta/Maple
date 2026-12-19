@@ -245,6 +245,15 @@ def answer_card(event: Event, workspace_id: str, deck_id: str, card_id: str) -> 
     return json_response(200, study.answer(owner, workspace_id, deck_id, card_id, json_body(event)))
 
 
+def move_deck(event: Event, workspace_id: str, deck_id: str) -> Response:
+    body = json_body(event)
+    to = body.get("workspaceId")
+    if not isinstance(to, str) or not to:
+        raise ApiError("invalid_workspace", 400)
+    deck = notes.move_deck(user_id(event), workspace_id, deck_id, to)
+    return json_response(200, {"deck": deck})
+
+
 def reset_deck(event: Event, workspace_id: str, deck_id: str) -> Response:
     return json_response(200, study.reset(user_id(event), workspace_id, deck_id))
 
@@ -295,6 +304,7 @@ PATTERN_ROUTES += [
     ("PATCH", re.compile(_DECK + r"/notes/(?P<note_id>[^/]+)$"), update_note),
     ("DELETE", re.compile(_DECK + r"/notes/(?P<note_id>[^/]+)$"), delete_note),
     ("POST", re.compile(_DECK + r"/reset$"), reset_deck),
+    ("POST", re.compile(_DECK + r"/move$"), move_deck),
     ("POST", re.compile(_DECK + r"/cards/(?P<card_id>[^/]+)/grade$"), grade_answer),
     ("POST", re.compile(_DECK + r"/cards/(?P<card_id>[^/]+)/answer$"), answer_card),
 ]

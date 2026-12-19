@@ -180,6 +180,20 @@ def delete(owner_id: str, workspace_id: str, image_ids: list[str]) -> None:
         s3().delete_objects(Bucket=bucket(), Delete={"Objects": keys[start : start + 1000]})
 
 
+def copy(owner_id: str, from_workspace: str, to_workspace: str, image_ids: list[str]) -> None:
+    """Copy images to another workspace (moving a deck), tags and all. An image already copied
+    and gone from the old workspace (a move that stopped partway and is being repeated) is skipped."""
+    for image_id in image_ids:
+        src = key(owner_id, from_workspace, image_id)
+        dest = key(owner_id, to_workspace, image_id)
+        try:
+            s3().copy_object(Bucket=bucket(), Key=dest, CopySource={"Bucket": bucket(), "Key": src})
+        except ClientError as err:
+            if err.response["Error"]["Code"] not in ("NoSuchKey", "404"):
+                raise
+            s3().head_object(Bucket=bucket(), Key=dest)  # it must be there already
+
+
 def delete_workspace(owner_id: str, workspace_id: str) -> int:
     """Delete every image in the workspace. Returns how many."""
     prefix = f"img/{owner_id}/{workspace_id}/"

@@ -2,7 +2,7 @@
 // A modal that asks the user to confirm something they can't take back. Built on <dialog>
 // with showModal(), so focus stays inside, the page behind is inert, and Escape cancels.
 // Cancel has focus first, so a stray Enter doesn't confirm. While busy it can't be closed.
-import { nextTick, ref, watch, type Component } from 'vue'
+import { nextTick, ref, useId, watch, type Component } from 'vue'
 import { LoaderCircle } from '@lucide/vue'
 
 const props = withDefaults(
@@ -21,6 +21,8 @@ const props = withDefaults(
 )
 const emit = defineEmits<{ confirm: []; cancel: [] }>()
 
+/** Unique per dialog, so two on one page don't share ids. */
+const uid = useId()
 const dialog = ref<HTMLDialogElement | null>(null)
 const cancelButton = ref<HTMLButtonElement | null>(null)
 
@@ -58,8 +60,8 @@ function onClick(e: MouseEvent) {
   <dialog
     ref="dialog"
     class="m-auto w-[calc(100%-2rem)] max-w-sm rounded-3xl border border-stone-200 bg-white p-0 text-stone-900 shadow-2xl backdrop:bg-stone-950/40 backdrop:backdrop-blur-[2px] dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100 dark:backdrop:bg-black/60"
-    aria-labelledby="confirm-title"
-    aria-describedby="confirm-body"
+    :aria-labelledby="`${uid}-title`"
+    :aria-describedby="`${uid}-body`"
     @cancel="onCancelEvent"
     @click="onClick"
   >
@@ -75,8 +77,8 @@ function onClick(e: MouseEvent) {
       >
         <component :is="icon" class="size-6" aria-hidden="true" />
       </span>
-      <h2 id="confirm-title" class="text-lg font-semibold">{{ title }}</h2>
-      <div id="confirm-body" class="mt-2 text-sm text-stone-600 dark:text-stone-300">
+      <h2 :id="`${uid}-title`" class="text-lg font-semibold">{{ title }}</h2>
+      <div :id="`${uid}-body`" class="mt-2 text-sm text-stone-600 dark:text-stone-300">
         <slot />
       </div>
       <p

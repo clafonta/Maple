@@ -88,9 +88,15 @@ STARTER: list[tuple[str, list[tuple[str, str, list[tuple[str, str]]]]]] = [
                     ("It can't be helped.", "仕方[しかた]がない。"),
                     ("Take care of yourself. (to someone unwell)", "お 大事[だいじ]に。"),
                     ("I want to eat sushi.", "寿司[すし]が 食[た]べたいです。"),
-                    ("I don't understand Japanese well.", "日本語[にほんご]がよく 分[わ]かりません。"),
+                    (
+                        "I don't understand Japanese well.",
+                        "日本語[にほんご]がよく 分[わ]かりません。",
+                    ),
                     ("Thank you for your hard work.", "お 疲[つか]れ 様[さま]でした。"),
-                    ("Could you say that once more, please?", "もう 一度[いちど] 言[い]ってください。"),
+                    (
+                        "Could you say that once more, please?",
+                        "もう 一度[いちど] 言[い]ってください。",
+                    ),
                     ("To get used to", "慣[な]れる"),
                 ],
             ),

@@ -449,6 +449,76 @@ def delete_workspace(owner_id: str, workspace_id: str) -> dict[str, int]:
     return {"decks": deck_count, "cards": cards}
 
 
+# ------------------------------------------------------------------ moving a deck
+
+
+def _rekey(item: dict[str, Any], old: str, new: str, *fields: str) -> dict[str, Any]:
+    """A copy of the item with `old` swapped for `new` at the start of each key field."""
+    out = dict(item)
+    for f in fields:
+        if isinstance(out.get(f), str) and out[f].startswith(old):
+            out[f] = new + out[f][len(old) :]
+    return out
+
+
+def move_deck(owner_id: str, workspace_id: str, deck_id: str, to_workspace: str) -> dict[str, Any]:
+    """Move a deck, with its notes, cards, progress and images, to another of the owner's
+    workspaces; it keeps its id. A name the other workspace already uses becomes "Name (2)".
+
+    Everything is written to the new workspace first, the deck itself last, and only then
+    removed from the old one, the deck last again: if this stops partway the deck is never
+    lost (at worst it shows in both), and moving it again finishes the job."""
+    workspaces.get_workspace(owner_id, to_workspace)
+    deck = decks.deck_item(owner_id, workspace_id, deck_id)
+    if to_workspace == workspace_id:
+        return decks.public(deck)
+    existing = decks.in_workspace(owner_id, to_workspace)
+    if len([d for d in existing if d["deckId"] != deck_id]) >= decks.MAX_DECKS:
+        raise ApiError("deck_limit", 409)
+
+    old, new = prefix(workspace_id, deck_id), prefix(to_workspace, deck_id)
+    old_part = deck_partition(owner_id, workspace_id, deck_id)
+    new_part = deck_partition(owner_id, to_workspace, deck_id)
+    note_items = _query_prefix(notes_table(), owner_id, "noteKey", old)
+    card_items = _query_prefix(cards_table(), owner_id, "cardKey", old)
+    logs = _query_prefix(reviews_table(), owner_id, "logKey", old)
+
+    media.copy(owner_id, workspace_id, to_workspace, [i for n in note_items for i in _image_ids(n)])
+    with notes_table().batch_writer() as batch:
+        for n in note_items:
+            batch.put_item(Item={**_rekey(n, old, new, "noteKey"), "workspaceId": to_workspace})
+    with cards_table().batch_writer() as batch:
+        for c in card_items:
+            moved = _rekey(c, old, new, "cardKey")
+            # Old scheduling indexes, if the card has them: keyed by the deck's partition.
+            moved = _rekey(moved, old_part, new_part, "dueKey", "newKey")
+            batch.put_item(Item={**moved, "workspaceId": to_workspace})
+    with reviews_table().batch_writer() as batch:
+        for log in logs:
+            batch.put_item(Item={**_rekey(log, old, new, "logKey"), "workspaceId": to_workspace})
+    moved_deck = {
+        **deck,
+        "deckKey": decks.deck_key(to_workspace, deck_id),
+        "workspaceId": to_workspace,
+        "name": decks.free_name(existing, deck["name"], except_deck=deck_id),
+        "updatedAt": now_iso(),
+    }
+    decks.table().put_item(Item=moved_deck)
+
+    with cards_table().batch_writer() as batch:
+        for c in card_items:
+            batch.delete_item(Key={"ownerId": owner_id, "cardKey": c["cardKey"]})
+    with notes_table().batch_writer() as batch:
+        for n in note_items:
+            batch.delete_item(Key={"ownerId": owner_id, "noteKey": n["noteKey"]})
+    with reviews_table().batch_writer() as batch:
+        for log in logs:
+            batch.delete_item(Key={"ownerId": owner_id, "logKey": log["logKey"]})
+    media.delete(owner_id, workspace_id, [i for n in note_items for i in _image_ids(n)])
+    decks.table().delete_item(Key={"ownerId": owner_id, "deckKey": deck["deckKey"]})
+    return decks.public(moved_deck)
+
+
 # ------------------------------------------------------------------ adding notes in bulk
 
 

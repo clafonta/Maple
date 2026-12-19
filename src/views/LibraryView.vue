@@ -3,10 +3,12 @@
 // Open to everyone; adding one without an account starts Maple on this device. The copy is
 // an ordinary deck: change it, study it, delete it.
 import { computed, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { Check, LoaderCircle, Plus, Search, X } from '@lucide/vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { Check, ChevronRight, LoaderCircle, Plus, Search, X } from '@lucide/vue'
 import RubyText from '@/components/RubyText.vue'
+import SelectField from '@/components/SelectField.vue'
 import {
+  ApiError,
   createDeck,
   createWorkspace,
   errorMessage,
@@ -53,66 +55,101 @@ function togglePreview(id: string) {
 }
 
 // ------------------------------------------------------------------ adding
+// Add: one tap, into the General workspace (made the first time). "Add to…" picks the
+// workspace instead. Without an account, adding starts Maple on this device, as the home
+// page's "Start studying" does. Decks can be moved between workspaces later (the deck's ⋮).
 
+const GENERAL = 'General'
 const NEW = '__new__'
-const adding = ref<LibraryDeck | null>(null)
+/** The deck whose "Add to…" picker is open. */
+const choosing = ref<LibraryDeck | null>(null)
 const workspaces = ref<Workspace[] | null>(null)
 const target = ref('')
-const busy = ref(false)
-const addError = ref('')
-const hasWorkspace = computed(
-  () => auth.state.status === 'signed-in' || auth.state.status === 'device',
-)
+/** The deck being added right now. */
+const busyId = ref<string | null>(null)
+const addError = ref<{ id: string; message: string } | null>(null)
+/** Decks added this visit: where they went, for an Open link. */
+const added = ref(new Map<string, { wsId: string; deckId: string; wsName: string }>())
 
-async function openAdd(deck: LibraryDeck) {
-  adding.value = deck
-  addError.value = ''
-  if (hasWorkspace.value) await loadWorkspaces(deck)
+async function ensureWorkspaces(): Promise<Workspace[]> {
+  if (auth.state.status !== 'signed-in' && auth.state.status !== 'device') auth.startDevice()
+  workspaces.value ??= (await authed((t) => listWorkspaces(t))).workspaces
+  return workspaces.value
 }
 
-async function loadWorkspaces(deck: LibraryDeck) {
-  try {
-    workspaces.value ??= (await authed((t) => listWorkspaces(t))).workspaces
-    // The workspace it belongs in (lib/library), or a new one by that name.
-    const name = suggestedWorkspace(deck).toLowerCase()
-    target.value = workspaces.value.find((w) => w.name.toLowerCase() === name)?.id ?? NEW
-  } catch (err) {
-    addError.value = errorMessage(err)
+const byName = (list: Workspace[], name: string) =>
+  list.find((w) => w.name.toLowerCase() === name.toLowerCase())
+
+async function workspaceNamed(name: string): Promise<Workspace> {
+  const list = await ensureWorkspaces()
+  const found = byName(list, name)
+  if (found) return found
+  const { workspace } = await authed((t) => createWorkspace(t, name))
+  workspaces.value = [...list, workspace]
+  return workspace
+}
+
+/** Copy the deck into the workspace; a name already there gets " (2)", " (3)"… */
+async function copyInto(deck: LibraryDeck, ws: Workspace) {
+  const base = deckNameIn(deck, ws.name)
+  let made
+  for (let n = 1; !made; n++) {
+    const name = n === 1 ? base : `${base} (${n})`
+    try {
+      made = (await authed((t) => createDeck(t, ws.id, { name, description: deck.description })))
+        .deck
+    } catch (err) {
+      if (!(err instanceof ApiError && err.code === 'deck_name_taken') || n >= 20) throw err
+    }
   }
+  const notes = deck.cards.map(([front, back]) => ({
+    style: 'basic' as const,
+    fields: { front, back },
+  }))
+  for (let i = 0; i < notes.length; i += 50)
+    await authed((t) => importNotes(t, ws.id, made.id, notes.slice(i, i + 50)))
+  added.value = new Map(added.value).set(deck.id, { wsId: ws.id, deckId: made.id, wsName: ws.name })
+  const where = auth.state.status === 'device' ? ' (saved in this browser)' : ''
+  toast.success(`Added “${deck.name}” to ${ws.name}${where}.`)
 }
 
-/** No account yet: start on this device, as the home page's "Start studying" does. */
-async function startHere() {
-  auth.startDevice()
-  if (adding.value) await loadWorkspaces(adding.value)
-}
-
-async function add() {
-  const deck = adding.value
-  if (!deck || busy.value) return
-  busy.value = true
-  addError.value = ''
+async function run(deck: LibraryDeck, pick: () => Promise<Workspace>) {
+  if (busyId.value) return
+  busyId.value = deck.id
+  addError.value = null
   try {
-    const ws =
-      target.value === NEW
-        ? (await authed((t) => createWorkspace(t, suggestedWorkspace(deck)))).workspace
-        : workspaces.value!.find((w) => w.id === target.value)!
-    const { deck: made } = await authed((t) =>
-      createDeck(t, ws.id, { name: deckNameIn(deck, ws.name), description: deck.description }),
-    )
-    const notes = deck.cards.map(([front, back]) => ({
-      style: 'basic' as const,
-      fields: { front, back },
-    }))
-    for (let i = 0; i < notes.length; i += 50)
-      await authed((t) => importNotes(t, ws.id, made.id, notes.slice(i, i + 50)))
-    toast.success(`Added “${deck.name}” to ${ws.name}.`)
-    await router.push({ name: 'deck', params: { id: ws.id, deckId: made.id } })
+    await copyInto(deck, await pick())
+    choosing.value = null
   } catch (err) {
-    addError.value = errorMessage(err)
+    addError.value = { id: deck.id, message: errorMessage(err) }
   } finally {
-    busy.value = false
+    busyId.value = null
   }
+}
+
+/** Add: straight into General. */
+function quickAdd(deck: LibraryDeck) {
+  void run(deck, () => workspaceNamed(GENERAL))
+}
+
+/** Add to…: open the picker, set to the workspace the deck belongs in (made if needed). */
+async function openPicker(deck: LibraryDeck) {
+  choosing.value = deck
+  addError.value = null
+  try {
+    const list = await ensureWorkspaces()
+    target.value = byName(list, suggestedWorkspace(deck))?.id ?? NEW
+  } catch (err) {
+    addError.value = { id: deck.id, message: errorMessage(err) }
+  }
+}
+
+function addChosen(deck: LibraryDeck) {
+  void run(deck, async () =>
+    target.value === NEW
+      ? workspaceNamed(suggestedWorkspace(deck))
+      : workspaces.value!.find((w) => w.id === target.value)!,
+  )
 }
 
 const chip =
@@ -131,7 +168,8 @@ const secondary =
   <div class="pt-6">
     <h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">Library</h1>
     <p class="mt-1 text-stone-600 dark:text-stone-400">
-      Ready-made decks. Add one to a workspace and it’s yours to study and change.
+      Ready-made decks. Add one and it’s yours to study and change: it goes to General, or choose a
+      workspace with Add to….
     </p>
 
     <div class="relative mt-6">
@@ -237,73 +275,88 @@ const secondary =
             </li>
           </ul>
 
-          <!-- Add to a workspace -->
+          <!-- Add to… : pick the workspace -->
           <div
-            v-if="adding?.id === deck.id"
+            v-if="choosing?.id === deck.id"
             class="mt-4 rounded-xl border border-butter-200 bg-butter-50/60 p-4 dark:border-stone-700 dark:bg-stone-800/40"
           >
-            <template v-if="!hasWorkspace">
-              <p class="text-sm text-stone-700 dark:text-stone-300">
-                Start without an account: your decks are saved in this browser. You can sign in
-                later to have them on every device.
-              </p>
-              <div class="mt-3 flex gap-2">
-                <button type="button" :class="primary" @click="startHere">Start and add</button>
-                <button type="button" :class="secondary" @click="adding = null">Cancel</button>
-              </div>
-            </template>
-            <template v-else-if="workspaces">
+            <template v-if="workspaces">
               <label
                 :for="`target-${deck.id}`"
                 class="block text-sm font-medium text-stone-700 dark:text-stone-300"
                 >Add to</label
               >
-              <select
-                :id="`target-${deck.id}`"
-                v-model="target"
-                class="mt-1 w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-stone-900 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
-              >
+              <SelectField :id="`target-${deck.id}`" v-model="target" class="mt-1">
                 <option v-for="w in workspaces" :key="w.id" :value="w.id">{{ w.name }}</option>
-                <option
-                  v-if="
-                    !workspaces.some(
-                      (w) => w.name.toLowerCase() === suggestedWorkspace(deck).toLowerCase(),
-                    )
-                  "
-                  :value="NEW"
-                >
+                <option v-if="!byName(workspaces, suggestedWorkspace(deck))" :value="NEW">
                   New workspace: {{ suggestedWorkspace(deck) }}
                 </option>
-              </select>
+              </SelectField>
               <div class="mt-3 flex gap-2">
-                <button type="button" :class="primary" :disabled="busy" @click="add">
-                  <LoaderCircle v-if="busy" class="size-4 animate-spin" aria-hidden="true" />
+                <button
+                  type="button"
+                  :class="primary"
+                  :disabled="busyId === deck.id"
+                  @click="addChosen(deck)"
+                >
+                  <LoaderCircle
+                    v-if="busyId === deck.id"
+                    class="size-4 animate-spin"
+                    aria-hidden="true"
+                  />
                   <Check v-else class="size-4" aria-hidden="true" />
                   Add deck
                 </button>
-                <button type="button" :class="secondary" :disabled="busy" @click="adding = null">
+                <button
+                  type="button"
+                  :class="secondary"
+                  :disabled="busyId === deck.id"
+                  @click="choosing = null"
+                >
                   Cancel
                 </button>
               </div>
             </template>
             <LoaderCircle
-              v-else-if="!addError"
+              v-else-if="addError?.id !== deck.id"
               class="size-5 animate-spin text-butter-600"
               aria-label="Loading"
             />
-            <p
-              v-if="addError"
-              class="mt-3 text-sm font-medium text-rose-600 dark:text-rose-400"
-              role="alert"
-            >
-              {{ addError }}
-            </p>
           </div>
 
-          <div v-else class="mt-auto flex gap-2 pt-4">
-            <button type="button" :class="primary" @click="openAdd(deck)">
-              <Plus class="size-4" aria-hidden="true" /> Add
-            </button>
+          <div v-else class="mt-auto flex flex-wrap items-center gap-2 pt-4">
+            <template v-if="added.get(deck.id)">
+              <RouterLink
+                :to="{
+                  name: 'deck',
+                  params: { id: added.get(deck.id)!.wsId, deckId: added.get(deck.id)!.deckId },
+                }"
+                :class="primary"
+              >
+                Open <ChevronRight class="size-4" aria-hidden="true" />
+              </RouterLink>
+              <span class="flex items-center gap-1 text-sm text-emerald-700 dark:text-emerald-300">
+                <Check class="size-4" aria-hidden="true" /> In {{ added.get(deck.id)!.wsName }}
+              </span>
+            </template>
+            <template v-else>
+              <button
+                type="button"
+                :class="primary"
+                :disabled="busyId === deck.id"
+                :title="`Add to ${GENERAL}`"
+                @click="quickAdd(deck)"
+              >
+                <LoaderCircle
+                  v-if="busyId === deck.id"
+                  class="size-4 animate-spin"
+                  aria-hidden="true"
+                />
+                <Plus v-else class="size-4" aria-hidden="true" />
+                Add
+              </button>
+              <button type="button" :class="secondary" @click="openPicker(deck)">Add to…</button>
+            </template>
             <button
               type="button"
               :class="secondary"
@@ -314,6 +367,13 @@ const secondary =
               {{ previewing.has(deck.id) ? 'Hide cards' : 'Preview' }}
             </button>
           </div>
+          <p
+            v-if="addError?.id === deck.id"
+            class="mt-3 text-sm font-medium text-rose-600 dark:text-rose-400"
+            role="alert"
+          >
+            {{ addError.message }}
+          </p>
         </li>
       </ul>
     </section>

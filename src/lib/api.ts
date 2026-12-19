@@ -511,6 +511,22 @@ export function answerCard(
 }
 
 /** Start a deck fresh: forget which cards need work and how often each was missed. */
+/** Move a deck, with its cards, progress and images, to another workspace. It keeps its id;
+ * a name the other workspace already has becomes "Name (2)". */
+export function moveDeck(
+  accessToken: string,
+  workspaceId: string,
+  deckId: string,
+  toWorkspaceId: string,
+  fetchImpl: typeof fetch = fetch,
+) {
+  return request<{ deck: Deck }>(
+    `${decksPath(workspaceId, deckId)}/move`,
+    jsonWithToken(accessToken, 'POST', { workspaceId: toWorkspaceId }),
+    fetchImpl,
+  )
+}
+
 export function resetDeck(
   accessToken: string,
   workspaceId: string,
