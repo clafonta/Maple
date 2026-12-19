@@ -12,12 +12,22 @@
 // studies only the cards that need work; ?first=<cardId> starts with that card (Study now,
 // after adding it).
 // Quick pass, on a keyboard: ← → go to the previous / next card without answering (the round
-// loops), ↓ or Space shows the answer with no penalty.
+// loops), ↓ or Space shows the answer with no penalty. On a touch screen, swipe the card left
+// for the next card and right for the previous one. The speaker on the answer reads it aloud (S).
 // Full screen and phone-first: the card fills the middle and turns over to show the
 // answer; everything to tap is in the bottom bar, within reach of a thumb.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { LoaderCircle, PartyPopper, RotateCcw, Sparkles, Target, Undo2, X } from '@lucide/vue'
+import {
+  LoaderCircle,
+  PartyPopper,
+  RotateCcw,
+  Sparkles,
+  Target,
+  Undo2,
+  Volume2,
+  X,
+} from '@lucide/vue'
 import FlashCard from '@/components/FlashCard.vue'
 import {
   ApiError,
@@ -35,6 +45,7 @@ import {
 import { authed, useAuth } from '@/lib/auth'
 import { checkAnswer, diffAnswer, normalize, type DiffPart } from '@/lib/answer'
 import { cardFaces, type TextPart } from '@/lib/cards'
+import { canSpeak, deckLang, speak, stopSpeaking } from '@/lib/speech'
 import { DEFAULT_REPETITION, requeue, skipKnown, studyDeck } from '@/lib/study'
 
 const props = defineProps<{ id: string; deckId: string; weak?: boolean }>()
@@ -82,8 +93,17 @@ const picked = ref<number | null>(null)
 // Type and Choose: Maple's verdict on the answer given (true: Again)
 const autoAgain = ref<boolean | null>(null)
 const continueButton = ref<HTMLButtonElement>()
-/** The last move went back (← or Undo): the cards slide top-down instead of bottom-up. */
-const backward = ref(false)
+/**
+ * How the next card comes in: up (forward), down (back: ← or Undo), or sideways after a swipe.
+ */
+type Slide = 'up' | 'down' | 'left' | 'right'
+const slide = ref<Slide>('up')
+const SLIDES: Record<Slide, { enter: string; leave: string }> = {
+  up: { enter: 'translate-y-6 scale-95 opacity-0', leave: '-translate-y-4 scale-95 opacity-0' },
+  down: { enter: '-translate-y-6 scale-95 opacity-0', leave: 'translate-y-4 scale-95 opacity-0' },
+  left: { enter: 'translate-x-16 opacity-0', leave: 'opacity-0' },
+  right: { enter: '-translate-x-16 opacity-0', leave: 'opacity-0' },
+}
 
 // The round: the cards left, and what each answer changed (for undo).
 const queue = ref<StudyCard[]>([])
@@ -194,6 +214,7 @@ function showNext() {
   typedResult.value = null
   picked.value = null
   autoAgain.value = null
+  stopSpeaking()
   if (phase.value === 'studying' && !queue.value.length) phase.value = 'done'
   void focusForCard()
 }
@@ -203,6 +224,12 @@ function setMode(m: Mode) {
   mode.value = m
   localStorage.setItem(MODE_KEY, m)
   void focusForCard()
+}
+
+/** The voice for this deck's answers, guessed from all of them (lib/speech). */
+const voiceLang = ref<string | undefined>()
+function sayAnswer() {
+  if (faces.value) speak(faces.value.answerText, voiceLang.value)
 }
 
 /** How cards come back in this workspace (its Repetition page). */
@@ -243,6 +270,11 @@ function startRound(first?: string) {
   streaks.clear()
   for (const note of notes.value) for (const c of note.cards) streaks.set(c.id, c.streak)
   const all = studyDeck(notes.value, Math.random, props.weak)
+  voiceLang.value = deckLang(
+    studyDeck(notes.value, () => 0).map(
+      (c) => cardFaces(c.fields, c.template, c.style, c.images).answerText,
+    ),
+  )
   // Study now: the card just added leads, and is never skipped.
   const lead = first ? all.find((c) => c.id === first) : undefined
   const rest = all.filter((c) => c !== lead)
@@ -380,7 +412,7 @@ const TONE_CLASS: Record<string, string> = {
 function answer(again: boolean) {
   const c = card.value
   if (!c || !revealed.value) return
-  backward.value = false
+  slide.value = 'up'
   const needsWorkBefore = needsWork.value.get(c.id) ?? false
   const streakBefore = streaks.get(c.id) ?? 0
   history.push({
@@ -411,7 +443,7 @@ const canUndo = ref(false)
 function undo() {
   const before = history.pop()
   if (!before) return
-  backward.value = true
+  slide.value = 'down'
   needsWork.value = new Map(needsWork.value).set(before.cardId, before.needsWorkBefore)
   streaks.set(before.cardId, before.streakBefore)
   saveAnswer(before.cardId, {
@@ -455,8 +487,8 @@ const showAnswerButtons = computed(
  * ← →: the previous or next card, answering nothing. The round is a queue, so skipping sends
  * the card to the back and going back brings the last one to the front: it loops.
  */
-function skip(step: 1 | -1) {
-  backward.value = step === -1
+function skip(step: 1 | -1, swiped = false) {
+  slide.value = swiped ? (step === 1 ? 'left' : 'right') : step === 1 ? 'up' : 'down'
   const q = queue.value
   if (q.length < 2) return showNext()
   queue.value = step === 1 ? [...q.slice(1), q[0]!] : [q[q.length - 1]!, ...q.slice(0, -1)]
@@ -470,6 +502,84 @@ function showAnswer() {
   reveal()
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
 }
+
+// ------------------------------------------------------------------ swipe
+
+// Touch and pen only: the card follows the finger sideways; let go past SWIPE_MIN (or flick)
+// and it flies off for the next card (left) or the previous one (right), else it springs
+// back. Up and down still scroll a long card, and a tap still turns it over.
+const SWIPE_MIN = 80
+const dragX = ref(0)
+const dragging = ref(false)
+const settling = ref(false) // springing back, or flying off
+let touch: { x: number; y: number; id: number; t: number } | null = null
+let swiped = false // a swipe just ended: the click that follows isn't a tap
+
+function onPointerDown(e: PointerEvent) {
+  swiped = false
+  if (e.pointerType === 'mouse' || !e.isPrimary || settling.value) return
+  touch = { x: e.clientX, y: e.clientY, id: e.pointerId, t: e.timeStamp }
+}
+
+function onPointerMove(e: PointerEvent) {
+  if (!touch || e.pointerId !== touch.id) return
+  const dx = e.clientX - touch.x
+  const dy = e.clientY - touch.y
+  if (!dragging.value) {
+    if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) touch = null // scrolling
+    if (!touch || Math.abs(dx) < 10) return
+    dragging.value = true
+    ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
+  }
+  dragX.value = dx
+}
+
+function onPointerUp(e: PointerEvent) {
+  if (!touch || e.pointerId !== touch.id) return
+  const dx = dragX.value
+  const flick = Math.abs(dx) > 30 && Math.abs(dx) / (e.timeStamp - touch.t) > 0.5
+  touch = null
+  if (!dragging.value) return
+  dragging.value = false
+  swiped = true
+  settling.value = true
+  const go = (Math.abs(dx) >= SWIPE_MIN || flick) && queue.value.length > 1
+  dragX.value = go ? Math.sign(dx) * window.innerWidth : 0
+  setTimeout(() => {
+    if (go) skip(dx < 0 ? 1 : -1, true)
+    settling.value = false
+    dragX.value = 0
+  }, 200)
+}
+
+function onPointerCancel() {
+  touch = null
+  if (!dragging.value) return
+  dragging.value = false
+  settling.value = true
+  dragX.value = 0
+  setTimeout(() => (settling.value = false), 200)
+}
+
+/** After a swipe, the click isn't a tap on the card. */
+function onSwipeClick(e: MouseEvent) {
+  if (!swiped) return
+  swiped = false
+  e.stopPropagation()
+  e.preventDefault()
+}
+
+const dragStyle = computed(() => {
+  if (!dragging.value && !settling.value) return undefined
+  const fling = Math.abs(dragX.value) > window.innerWidth / 2
+  return {
+    transform: `translateX(${dragX.value}px) rotate(${dragX.value / 30}deg)`,
+    transition: dragging.value ? 'none' : 'transform 200ms ease-out, opacity 200ms ease-out',
+    opacity: fling ? '0' : '1',
+  }
+})
+
+// ------------------------------------------------------------------ keys
 
 // Keys: ← → previous / next card, answering nothing; ↓ shows the answer, no penalty.
 // Space shows the answer too; once it's shown (Flip, "Mark it yourself") Space or Enter counts
@@ -487,6 +597,12 @@ function onKey(e: KeyboardEvent) {
     return
   }
   if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || !card.value) return
+  // S: read the answer aloud, once it's shown.
+  if (e.key.toLowerCase() === 's' && flipped.value && faces.value?.answerText.trim()) {
+    e.preventDefault()
+    sayAnswer()
+    return
+  }
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
     e.preventDefault()
     skip(e.key === 'ArrowRight' ? 1 : -1)
@@ -537,7 +653,10 @@ function onKey(e: KeyboardEvent) {
 }
 
 onMounted(() => window.addEventListener('keydown', onKey))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKey)
+  stopSpeaking()
+})
 watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
 </script>
 
@@ -651,15 +770,20 @@ watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
         <Transition
           mode="out-in"
           enter-active-class="transition duration-300 ease-out motion-reduce:transition-none"
-          :enter-from-class="
-            backward ? '-translate-y-6 scale-95 opacity-0' : 'translate-y-6 scale-95 opacity-0'
-          "
+          :enter-from-class="SLIDES[slide].enter"
           leave-active-class="transition duration-200 ease-in motion-reduce:transition-none"
-          :leave-to-class="
-            backward ? 'translate-y-4 scale-95 opacity-0' : '-translate-y-4 scale-95 opacity-0'
-          "
+          :leave-to-class="SLIDES[slide].leave"
         >
-          <div :key="card.id" class="h-[min(27.2rem,52dvh)] min-h-[12.8rem]">
+          <div
+            :key="card.id"
+            class="relative h-[min(27.2rem,52dvh)] min-h-[12.8rem] touch-pan-y [&_*]:touch-pan-y"
+            :style="dragStyle"
+            @pointerdown="onPointerDown"
+            @pointermove="onPointerMove"
+            @pointerup="onPointerUp"
+            @pointercancel="onPointerCancel"
+            @click.capture="onSwipeClick"
+          >
             <FlashCard
               :flipped="flipped"
               :tappable="cardTappable"
@@ -857,6 +981,18 @@ watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
                 </p>
               </template>
             </FlashCard>
+            <!-- Read the answer aloud: over the card, not in it, so it isn't a button in a button -->
+            <button
+              v-if="canSpeak && flipped && faces.answerText.trim()"
+              type="button"
+              class="absolute right-3 bottom-3 flex size-11 items-center justify-center rounded-full text-sky-700 transition hover:bg-sky-50 active:scale-90 dark:text-sky-300 dark:hover:bg-sky-400/10"
+              title="Say the answer (S)"
+              aria-label="Say the answer"
+              aria-keyshortcuts="S"
+              @click="sayAnswer"
+            >
+              <Volume2 class="size-5" aria-hidden="true" />
+            </button>
           </div>
         </Transition>
       </div>
@@ -1012,6 +1148,12 @@ watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
         >
           <kbd class="font-sans">←</kbd> <kbd class="font-sans">→</kbd> previous / next card ·
           <kbd class="font-sans">↓</kbd> show answer
+        </p>
+        <p
+          class="mt-3 hidden text-center text-xs text-stone-400 [@media(hover:none)]:block dark:text-stone-500"
+          aria-hidden="true"
+        >
+          Swipe the card left or right for other cards
         </p>
       </div>
     </template>
