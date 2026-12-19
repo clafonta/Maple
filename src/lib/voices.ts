@@ -1,9 +1,10 @@
-// Which voice reads each language's answers: one of Amazon Polly's (the list the API serves,
-// api/src/maple_api/voices.json, shared so the two can't disagree) or this device's own.
+// Which voice reads each language's answers: one of Amazon Polly's (voices.json, a copy of
+// the API's api/src/maple_api/voices.json; an API test fails if they differ) or this device's
+// own.
 // Chosen in Settings and kept in this browser, like the theme.
 
 import { reactive, watch } from 'vue'
-import catalog from '../../api/src/maple_api/voices.json'
+import catalog from './voices.json'
 
 export interface Voice {
   id: string

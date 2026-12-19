@@ -1,0 +1,107 @@
+{
+  "en": {
+    "name": "English",
+    "sample": "Practice makes perfect.",
+    "voices": [
+      { "id": "Ruth", "engine": "generative", "language": "en-US", "label": "Ruth · US" },
+      { "id": "Danielle", "engine": "generative", "language": "en-US", "label": "Danielle · US" },
+      { "id": "Joanna", "engine": "generative", "language": "en-US", "label": "Joanna · US" },
+      { "id": "Matthew", "engine": "generative", "language": "en-US", "label": "Matthew · US" },
+      { "id": "Stephen", "engine": "generative", "language": "en-US", "label": "Stephen · US" }
+    ]
+  },
+  "es": {
+    "name": "Spanish",
+    "sample": "La práctica hace al maestro.",
+    "voices": [
+      { "id": "Mia", "engine": "generative", "language": "es-MX", "label": "Mia · Mexico" },
+      { "id": "Andres", "engine": "generative", "language": "es-MX", "label": "Andrés · Mexico" },
+      { "id": "Lucia", "engine": "generative", "language": "es-ES", "label": "Lucía · Spain" },
+      { "id": "Sergio", "engine": "generative", "language": "es-ES", "label": "Sergio · Spain" },
+      { "id": "Lupe", "engine": "generative", "language": "es-US", "label": "Lupe · US" },
+      { "id": "Pedro", "engine": "generative", "language": "es-US", "label": "Pedro · US" }
+    ]
+  },
+  "fr": {
+    "name": "French",
+    "sample": "C'est en forgeant qu'on devient forgeron.",
+    "voices": [
+      { "id": "Lea", "engine": "generative", "language": "fr-FR", "label": "Léa · France" },
+      { "id": "Remi", "engine": "generative", "language": "fr-FR", "label": "Rémi · France" },
+      { "id": "Ambre", "engine": "generative", "language": "fr-FR", "label": "Ambre · France" },
+      { "id": "Florian", "engine": "generative", "language": "fr-FR", "label": "Florian · France" },
+      {
+        "id": "Gabrielle",
+        "engine": "generative",
+        "language": "fr-CA",
+        "label": "Gabrielle · Canada"
+      },
+      { "id": "Liam", "engine": "generative", "language": "fr-CA", "label": "Liam · Canada" }
+    ]
+  },
+  "de": {
+    "name": "German",
+    "sample": "Übung macht den Meister.",
+    "voices": [
+      { "id": "Vicki", "engine": "generative", "language": "de-DE", "label": "Vicki" },
+      { "id": "Daniel", "engine": "generative", "language": "de-DE", "label": "Daniel" },
+      { "id": "Tina", "engine": "generative", "language": "de-DE", "label": "Tina" },
+      { "id": "Lennart", "engine": "generative", "language": "de-DE", "label": "Lennart" }
+    ]
+  },
+  "it": {
+    "name": "Italian",
+    "sample": "La pratica rende perfetti.",
+    "voices": [
+      { "id": "Bianca", "engine": "generative", "language": "it-IT", "label": "Bianca" },
+      { "id": "Beatrice", "engine": "generative", "language": "it-IT", "label": "Beatrice" },
+      { "id": "Lorenzo", "engine": "generative", "language": "it-IT", "label": "Lorenzo" }
+    ]
+  },
+  "pt": {
+    "name": "Portuguese",
+    "sample": "A prática leva à perfeição.",
+    "voices": [
+      { "id": "Camila", "engine": "generative", "language": "pt-BR", "label": "Camila · Brazil" },
+      {
+        "id": "Carolina",
+        "engine": "generative",
+        "language": "pt-BR",
+        "label": "Carolina · Brazil"
+      },
+      { "id": "Leo", "engine": "generative", "language": "pt-BR", "label": "Léo · Brazil" },
+      { "id": "Ines", "engine": "neural", "language": "pt-PT", "label": "Inês · Portugal" }
+    ]
+  },
+  "ko": {
+    "name": "Korean",
+    "sample": "연습이 완벽을 만든다.",
+    "voices": [
+      { "id": "Seoyeon", "engine": "generative", "language": "ko-KR", "label": "Seoyeon" },
+      { "id": "Hyunduk", "engine": "generative", "language": "ko-KR", "label": "Hyunduk" },
+      { "id": "Jihye", "engine": "neural", "language": "ko-KR", "label": "Jihye" }
+    ]
+  },
+  "zh": {
+    "name": "Chinese (Mandarin)",
+    "sample": "熟能生巧。",
+    "voices": [{ "id": "Zhiyu", "engine": "neural", "language": "cmn-CN", "label": "Zhiyu" }]
+  },
+  "ja": {
+    "name": "Japanese",
+    "sample": "継続は力なり。",
+    "voices": [
+      { "id": "Kazuha", "engine": "neural", "language": "ja-JP", "label": "Kazuha" },
+      { "id": "Tomoko", "engine": "neural", "language": "ja-JP", "label": "Tomoko" },
+      { "id": "Takumi", "engine": "neural", "language": "ja-JP", "label": "Takumi" }
+    ]
+  },
+  "ar": {
+    "name": "Arabic",
+    "sample": "التكرار يعلم الشطار.",
+    "voices": [
+      { "id": "Hala", "engine": "neural", "language": "ar-AE", "label": "Hala" },
+      { "id": "Zayd", "engine": "neural", "language": "ar-AE", "label": "Zayd" }
+    ]
+  }
+}

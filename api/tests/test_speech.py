@@ -78,6 +78,18 @@ def test_chosen_voice(polly):
     assert res["statusCode"] == 400 and json.loads(res["body"]) == {"error": "invalid_voice"}
 
 
+def test_the_app_has_the_same_voices():
+    """src/lib/voices.json is the app's copy of this list (the web build can't see api/)."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    api_copy = (root / "api/src/maple_api/voices.json").read_text()
+    app_copy = (root / "src/lib/voices.json").read_text()
+    assert json.loads(app_copy) == json.loads(api_copy), (
+        "copy api/src/maple_api/voices.json to src/lib/voices.json"
+    )
+
+
 def test_every_voice_has_a_default_and_a_known_engine():
     for entry in speech.CATALOG.values():
         assert entry["voices"] and entry["name"] and entry["sample"]

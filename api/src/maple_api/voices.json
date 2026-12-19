@@ -30,7 +30,12 @@
       { "id": "Remi", "engine": "generative", "language": "fr-FR", "label": "Rémi · France" },
       { "id": "Ambre", "engine": "generative", "language": "fr-FR", "label": "Ambre · France" },
       { "id": "Florian", "engine": "generative", "language": "fr-FR", "label": "Florian · France" },
-      { "id": "Gabrielle", "engine": "generative", "language": "fr-CA", "label": "Gabrielle · Canada" },
+      {
+        "id": "Gabrielle",
+        "engine": "generative",
+        "language": "fr-CA",
+        "label": "Gabrielle · Canada"
+      },
       { "id": "Liam", "engine": "generative", "language": "fr-CA", "label": "Liam · Canada" }
     ]
   },
@@ -58,7 +63,12 @@
     "sample": "A prática leva à perfeição.",
     "voices": [
       { "id": "Camila", "engine": "generative", "language": "pt-BR", "label": "Camila · Brazil" },
-      { "id": "Carolina", "engine": "generative", "language": "pt-BR", "label": "Carolina · Brazil" },
+      {
+        "id": "Carolina",
+        "engine": "generative",
+        "language": "pt-BR",
+        "label": "Carolina · Brazil"
+      },
       { "id": "Leo", "engine": "generative", "language": "pt-BR", "label": "Léo · Brazil" },
       { "id": "Ines", "engine": "neural", "language": "pt-PT", "label": "Inês · Portugal" }
     ]

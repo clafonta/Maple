@@ -32,7 +32,8 @@ DAILY_CHARS = int(os.environ.get("SPEECH_DAILY_CHARS", "200000"))
 DAILY_CHARS_PER_CALLER = int(os.environ.get("SPEECH_DAILY_CHARS_PER_CALLER", "20000"))
 
 # Per language (the first part of the app's code: zh-CN -> zh), the voices people can choose
-# in Settings, the default first. Shared with the app (src/lib/voices.ts reads this file):
+# in Settings, the default first. The app has a copy (src/lib/voices.json; the web build can't
+# see api/), and test_speech fails if the two differ.
 # generative voices where Polly has them, else neural. Checked with describe-voices, Dec 2026.
 CATALOG: dict[str, Any] = json.loads((Path(__file__).parent / "voices.json").read_text())
 
