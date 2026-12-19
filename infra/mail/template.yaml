@@ -24,6 +24,16 @@ Parameters:
     Description: >-
       The inbox that gets the mail. Passed at deploy time, never committed. SES emails it a
       verification link once; forwarding starts after it's clicked.
+  CreateForwardToIdentity:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "true"
+    Description: >-
+      "false" when the inbox is already an SES identity in this account (an address can be one
+      only once), for example while another stack still holds it.
+
+Conditions:
+  NewForwardToIdentity: !Equals [!Ref CreateForwardToIdentity, "true"]
 
 Resources:
   # ------------------------------------------------------------------ domain in SES
@@ -73,6 +83,7 @@ Resources:
   # SES starts in its sandbox, where it only sends to verified addresses: verify the inbox.
   ForwardToIdentity:
     Type: AWS::SES::EmailIdentity
+    Condition: NewForwardToIdentity
     Properties:
       EmailIdentity: !Ref ForwardTo
 
