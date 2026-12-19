@@ -43,3 +43,8 @@ npm-debug.log*
 screenshots
 
 /amplify.local.json
+
+# quizlet/quizlet_export.py: its browser profile (cookies, maybe a sign-in) and the sets it
+# exports, which belong to whoever made them (this repo is public)
+quizlet/.profile/
+quizlet/library/
