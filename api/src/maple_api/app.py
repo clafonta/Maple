@@ -24,6 +24,7 @@ from maple_api import (
     library,
     media,
     notes,
+    speech,
     starter,
     study,
     workspaces,
@@ -146,6 +147,13 @@ def me(event: Event) -> Response:
     if account is None:
         return error_response("account_not_found", 404)
     return json_response(200, {"account": {**account, "admin": library.is_admin(claims_of(event))}})
+
+
+def get_speech(event: Event) -> Response:
+    """Polly audio for a card's answer: open to everyone, capped per day (speech.py)."""
+    query = event.get("queryStringParameters") or {}
+    caller = event.get("requestContext", {}).get("http", {}).get("sourceIp", "unknown")
+    return speech.audio_response(speech.synthesize(query.get("text"), query.get("lang"), caller))
 
 
 def get_library(_event: Event) -> Response:
@@ -298,6 +306,7 @@ ROUTES: dict[tuple[str, str], Route] = {
     ("GET", "/workspaces"): list_workspaces,
     ("POST", "/workspaces"): create_workspace,
     ("GET", "/library"): get_library,
+    ("GET", "/speech"): get_speech,
 }
 
 # Routes with a path parameter: (method, pattern, handler(event, **params)).

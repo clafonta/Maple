@@ -1,10 +1,13 @@
-// Read a card's answer aloud with the browser's own speech (Web Speech API): nothing is sent
-// to Maple. Decks don't say what language they're in, so the voice is guessed from the
-// writing: the script for Japanese, Chinese, Korean, Russian, Greek, Arabic, Hebrew, Thai and
+// Read a card's answer aloud. Where Amazon Polly has a natural voice for the language, the
+// API makes the audio (GET /speech, api/src/maple_api/speech.py: the answer's text is sent);
+// otherwise, or when that fails (offline, a daily cap), the browser's own speech (Web Speech
+// API) with the best voice the device has. Decks don't say what language they're in, so the
+// voice is guessed from the writing: the script for Japanese, Chinese, Korean, Russian, Greek, Arabic, Hebrew, Thai and
 // Hindi; for Spanish, French, German, Italian and Portuguese, the common words and letters
 // across all of a deck's answers (one answer alone is too short to tell). Anything else, or
 // when it's unclear, uses the device's default voice.
 
+import { apiBaseUrl } from './api'
 import { hasCJK, rubyReading } from './furigana'
 
 const SCRIPTS: [RegExp, string][] = [
@@ -191,20 +194,116 @@ export function spokenText(answer: string): string {
 }
 
 /** Whether this browser can speak. */
-export const canSpeak = typeof window !== 'undefined' && 'speechSynthesis' in window
+export const canSpeak =
+  typeof window !== 'undefined' && ('speechSynthesis' in window || typeof Audio !== 'undefined')
+
+// ------------------------------------------------------------------ Polly, through the API
+
+/** Languages the API reads with Polly's natural voices (VOICES in speech.py). */
+const POLLY_LANGS = new Set(['en', 'es', 'fr', 'de', 'it', 'pt', 'ko', 'zh', 'ja', 'ar'])
+const POLLY_MAX = 300
+/** Give up on the API's audio and use the device's voice after this long without sound. */
+const POLLY_WAIT_MS = 4000
+
+const primary = (lang: string) => lang.toLowerCase().split(/[-_]/)[0]!
+
+/** The API's audio for `text`, or undefined when Polly doesn't do that language or text. */
+export function pollyUrl(text: string, lang?: string): string | undefined {
+  const base = apiBaseUrl()
+  if (!base || text.length > POLLY_MAX || !POLLY_LANGS.has(primary(lang ?? 'en'))) return
+  const params = new URLSearchParams({ text, ...(lang ? { lang } : {}) })
+  return `${base}/speech?${params}`
+}
+
+let audio: HTMLAudioElement | null = null
+/** Bumped by every speak() and stop, so an earlier answer's fallback can't talk over a newer one. */
+let turn = 0
 
 /** Say `text`, cutting off anything still being said; `lang` is the deck's (deckLang). */
 export function speak(text: string, lang?: string) {
   if (!canSpeak || !text.trim()) return
-  const u = new SpeechSynthesisUtterance(text)
+  stopSpeaking()
   const voice = speechLang(text) ?? lang
-  if (voice) u.lang = voice
-  u.rate = 0.9 // a little slower than usual, to hear each sound
-  speechSynthesis.cancel()
-  speechSynthesis.speak(u)
+  const url = typeof Audio !== 'undefined' ? pollyUrl(text, voice) : undefined
+  if (!url) return deviceSpeak(text, voice)
+
+  const mine = ++turn
+  const a = new Audio(url)
+  audio = a
+  let started = false
+  const fallBack = () => {
+    if (mine !== turn || started) return
+    turn++
+    a.pause()
+    audio = null
+    deviceSpeak(text, voice)
+  }
+  const timer = setTimeout(fallBack, POLLY_WAIT_MS)
+  a.addEventListener('playing', () => ((started = true), clearTimeout(timer)), { once: true })
+  a.addEventListener('error', fallBack, { once: true })
+  a.play().catch(fallBack)
 }
 
 /** Stop speaking. */
 export function stopSpeaking() {
-  if (canSpeak) speechSynthesis.cancel()
+  turn++
+  if (audio) {
+    audio.pause()
+    audio = null
+  }
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) speechSynthesis.cancel()
+}
+
+// ------------------------------------------------------------------ the device's voices
+
+// Apple's novelty voices (Zarvox, Bubbles…) and its older "Eloquence" ones sound robotic.
+const ROBOTIC =
+  /\b(albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley)\b/i
+
+/** How natural a voice should sound, from its name: higher is better; -Infinity: wrong language. */
+export function voiceScore(
+  v: Pick<SpeechSynthesisVoice, 'name' | 'lang' | 'default'>,
+  lang: string,
+): number {
+  const vl = v.lang.toLowerCase().replace('_', '-')
+  if (primary(vl) !== primary(lang)) return -Infinity
+  const name = v.name.toLowerCase()
+  let score = vl === lang.toLowerCase() ? 2 : 0
+  if (/natural|neural/.test(name)) score += 6 // Edge's online voices
+  if (/premium/.test(name)) score += 5 // Apple, downloaded in Settings
+  if (/enhanced/.test(name)) score += 4
+  if (/google|online|siri/.test(name)) score += 3 // Chrome's voices
+  if (/compact/.test(name)) score -= 3
+  if (ROBOTIC.test(name)) score -= 10
+  if (v.default) score += 0.5
+  return score
+}
+
+/** The best-sounding installed voice for `lang`, if there is one. */
+export function bestVoice<V extends Pick<SpeechSynthesisVoice, 'name' | 'lang' | 'default'>>(
+  voices: V[],
+  lang: string,
+): V | undefined {
+  let best: V | undefined
+  let bestScore = -Infinity
+  for (const v of voices) {
+    const score = voiceScore(v, lang)
+    if (score > bestScore) [best, bestScore] = [v, score]
+  }
+  return best
+}
+
+// Chrome lists its voices only after a first ask.
+if (typeof window !== 'undefined' && 'speechSynthesis' in window) speechSynthesis.getVoices()
+
+function deviceSpeak(text: string, lang?: string) {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return
+  const u = new SpeechSynthesisUtterance(text)
+  const want = lang ?? navigator.language ?? 'en-US'
+  const voice = bestVoice(speechSynthesis.getVoices(), want)
+  if (voice) u.voice = voice
+  u.lang = voice?.lang ?? want
+  u.rate = 0.9 // a little slower than usual, to hear each sound
+  speechSynthesis.cancel()
+  speechSynthesis.speak(u)
 }

@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { deckLang, speechLang, spokenText } from '../speech'
+import { describe, expect, it, vi } from 'vitest'
+import { bestVoice, deckLang, pollyUrl, speechLang, spokenText, voiceScore } from '../speech'
 
 describe('speechLang', () => {
   it('picks a voice from the script', () => {
@@ -42,5 +42,46 @@ describe('spokenText', () => {
     expect(spokenText('食[た]べる')).toBe('たべる')
     expect(spokenText('谢谢 (xièxie)')).toBe('谢谢')
     expect(spokenText('usted (formal)')).toBe('usted (formal)')
+  })
+})
+
+describe('device voices', () => {
+  const v = (name: string, lang: string, isDefault = false) => ({ name, lang, default: isDefault })
+
+  it('prefer natural, premium and enhanced voices over compact and novelty ones', () => {
+    const voices = [
+      v('Tingting (Compact)', 'zh-CN', true),
+      v('Tingting (Enhanced)', 'zh-CN'),
+      v('Google 普通话（中国大陆）', 'zh-CN'),
+      v('Microsoft Xiaoxiao Online (Natural) - Chinese (Mainland)', 'zh-CN'),
+      v('Samantha', 'en-US'),
+    ]
+    expect(bestVoice(voices, 'zh-CN')?.name).toContain('Natural')
+    expect(bestVoice(voices.slice(0, 2), 'zh-CN')?.name).toBe('Tingting (Enhanced)')
+    expect(bestVoice([v('Zarvox', 'en-US'), v('Samantha', 'en-US')], 'en-US')?.name).toBe(
+      'Samantha',
+    )
+  })
+
+  it('only use voices for the language, any region, the exact one first', () => {
+    expect(voiceScore(v('Samantha', 'en-US'), 'ja-JP')).toBe(-Infinity)
+    expect(bestVoice([v('Paulina', 'es-MX'), v('Monica', 'es_ES')], 'es-ES')?.name).toBe('Monica')
+    expect(bestVoice([v('Paulina', 'es-MX')], 'es-ES')?.name).toBe('Paulina')
+    expect(bestVoice([v('Samantha', 'en-US')], 'ko-KR')).toBeUndefined()
+  })
+})
+
+describe('pollyUrl', () => {
+  it('is only for the languages Polly reads, and short answers', () => {
+    vi.stubEnv('VITE_API_URL', 'https://api.example.com/')
+    expect(pollyUrl('你好', 'zh-CN')).toBe(
+      'https://api.example.com/speech?text=%E4%BD%A0%E5%A5%BD&lang=zh-CN',
+    )
+    expect(pollyUrl('hello')).toBe('https://api.example.com/speech?text=hello')
+    expect(pollyUrl('Привет', 'ru-RU')).toBeUndefined()
+    expect(pollyUrl('a'.repeat(301), 'en-US')).toBeUndefined()
+    vi.stubEnv('VITE_API_URL', '')
+    expect(pollyUrl('hello', 'en-US')).toBeUndefined()
+    vi.unstubAllEnvs()
   })
 })

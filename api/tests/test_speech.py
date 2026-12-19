@@ -1,0 +1,86 @@
+"""Answers read aloud: Polly once per text and voice, then the bucket; capped per day."""
+
+import base64
+import io
+import json
+
+import pytest
+
+from maple_api import app, speech
+
+
+class FakePolly:
+    def __init__(self):
+        self.calls = []
+
+    def synthesize_speech(self, **kwargs):
+        self.calls.append(kwargs)
+        return {"AudioStream": io.BytesIO(f"mp3:{kwargs['Text']}".encode())}
+
+
+@pytest.fixture
+def polly(aws, monkeypatch):
+    fake = FakePolly()
+    monkeypatch.setattr(speech, "polly", lambda: fake)
+    return fake
+
+
+def get(text, lang=None, ip="198.51.100.7"):
+    query = {"text": text}
+    if lang:
+        query["lang"] = lang
+    event = {
+        "rawPath": "/speech",
+        "queryStringParameters": query,
+        "requestContext": {"http": {"method": "GET", "path": "/speech", "sourceIp": ip}},
+    }
+    return app.handler(event, None)
+
+
+def test_speaks_in_the_languages_voice_and_caches(polly):
+    res = get("你好", "zh-CN")
+    assert res["statusCode"] == 200
+    assert res["headers"]["Content-Type"] == "audio/mpeg"
+    assert "immutable" in res["headers"]["Cache-Control"]
+    assert res["isBase64Encoded"] is True
+    assert base64.b64decode(res["body"]) == "mp3:你好".encode()
+    assert polly.calls[0]["VoiceId"] == "Zhiyu" and polly.calls[0]["Engine"] == "neural"
+
+    # Again, from anyone: read from the bucket, not made again.
+    res = get("你好", "zh-CN", ip="203.0.113.9")
+    assert base64.b64decode(res["body"]) == "mp3:你好".encode()
+    assert len(polly.calls) == 1
+
+
+def test_voices(polly):
+    get("hola", "es-ES")
+    get("hello")  # no language: English
+    get("さくら", "ja-JP")
+    assert [(c["VoiceId"], c["Engine"]) for c in polly.calls] == [
+        ("Mia", "generative"),
+        ("Ruth", "generative"),
+        ("Kazuha", "neural"),
+    ]
+
+
+def test_checks_input(polly):
+    def error(res):
+        return res["statusCode"], json.loads(res["body"])["error"]
+
+    assert error(get("Привет", "ru-RU")) == (400, "unsupported_language")
+    assert error(get("   ")) == (400, "invalid_text")
+    assert error(get("a" * (speech.MAX_TEXT + 1))) == (400, "invalid_text")
+    assert polly.calls == []
+
+
+def test_daily_caps(polly, monkeypatch):
+    monkeypatch.setattr(speech, "DAILY_CHARS_PER_CALLER", 10)
+    monkeypatch.setattr(speech, "DAILY_CHARS", 15)
+    assert get("12345")["statusCode"] == 200
+    assert get("67890")["statusCode"] == 200
+    res = get("abc")  # this caller is at 10
+    assert res["statusCode"] == 429 and json.loads(res["body"]) == {"error": "speech_limit"}
+    assert get("12345")["statusCode"] == 200  # already made: doesn't count
+    assert get("abcde", ip="203.0.113.9")["statusCode"] == 200  # another caller: 15 overall
+    assert get("fghij", ip="192.0.2.1")["statusCode"] == 429  # past the overall cap
+    assert len(polly.calls) == 3

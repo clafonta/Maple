@@ -4,7 +4,7 @@ import LegalPage from '@/components/LegalPage.vue'
 </script>
 
 <template>
-  <LegalPage title="Privacy" updated="December 17, 2026">
+  <LegalPage title="Privacy" updated="December 19, 2026">
     <p>
       Maple is a simple flashcard app. This page explains what we keep about you, why, and who else
       handles it. The short version: we keep your phone number and the cards you write, we use them
@@ -34,10 +34,10 @@ import LegalPage from '@/components/LegalPage.vue'
     <h2>Using Maple without an account</h2>
     <p>
       You can use Maple on one device without a phone number. Then your workspaces, decks, cards and
-      images are saved only in that browser's storage; nothing is sent to Maple or AWS, and typed
-      answers are checked on your device, not by Claude. Clearing the browser's data for Maple
-      deletes them. If you later sign in, you can choose to move them into your account, and from
-      then on they're kept as described above.
+      images are saved only in that browser's storage; nothing is sent to Maple or AWS (except an
+      answer you ask Maple to read aloud, below), and typed answers are checked on your device, not
+      by Claude. Clearing the browser's data for Maple deletes them. If you later sign in, you can
+      choose to move them into your account, and from then on they're kept as described above.
     </p>
 
     <h2>Text messages</h2>
@@ -53,6 +53,16 @@ import LegalPage from '@/components/LegalPage.vue'
       Bedrock) whether your answer means the same as the card's answer. Only that card's text and
       what you typed are sent, for that one check. Neither is stored by the check or used to train
       models.
+    </p>
+
+    <h2>Reading answers aloud</h2>
+    <p>
+      When you tap the speaker on a card, Maple sends that answer's text to its server, which has
+      Amazon Polly (an AWS service) read it in a natural voice. The audio is kept, without anything
+      linking it to you, so the same answer is ready next time for anyone who studies it. To limit
+      how much reading one visitor can ask for, the server counts characters per internet address
+      for a day, and deletes that count after two days. For languages Polly can't read, or when it
+      can't be reached, your device reads the answer itself and nothing is sent.
     </p>
 
     <h2>Who handles your data</h2>

@@ -47,6 +47,12 @@ Resources:
       DefaultRouteSettings:
         ThrottlingBurstLimit: 50
         ThrottlingRateLimit: 25
+      # Open to everyone and the one route that costs per call: slower, on top of its daily
+      # character caps (speech.py).
+      RouteSettings:
+        "GET /speech":
+          ThrottlingBurstLimit: 10
+          ThrottlingRateLimit: 5
       Auth:
         Authorizers:
           CognitoJwt:
@@ -77,6 +83,7 @@ Resources:
           CARDS_TABLE: !Ref CardsTable
           REVIEWS_TABLE: !Ref ReviewsTable
           LIBRARY_TABLE: !Ref LibraryTable
+          SPEECH_USAGE_TABLE: !Ref SpeechUsageTable
           MEDIA_BUCKET: !Ref MediaBucket
           GRADER_MODEL: us.anthropic.claude-haiku-4-5-20251001-v1:0
       Policies:
@@ -84,6 +91,8 @@ Resources:
             TableName: !Ref AccountsTable
         - DynamoDBCrudPolicy:
             TableName: !Ref LibraryTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SpeechUsageTable
         - DynamoDBCrudPolicy:
             TableName: !Ref WorkspacesTable
         - DynamoDBCrudPolicy:
@@ -107,6 +116,15 @@ Resources:
                 - s3:DeleteObject
                 - s3:DeleteObjectTagging
               Resource: !Sub arn:${AWS::Partition}:s3:::maple-media-${Environment}-${AWS::AccountId}/img/*
+            # Answers read aloud (speech.py): Polly's audio, kept under tts/ and read back.
+            - Sid: SpeechAudio
+              Effect: Allow
+              Action: [s3:GetObject, s3:PutObject]
+              Resource: !Sub arn:${AWS::Partition}:s3:::maple-media-${Environment}-${AWS::AccountId}/tts/*
+            - Sid: SynthesizeSpeech
+              Effect: Allow
+              Action: polly:SynthesizeSpeech
+              Resource: "*"
             # Checking uploaded images for content Maple doesn't allow (it has no resource ARNs).
             - Sid: ModerateCardImages
               Effect: Allow
@@ -308,6 +326,12 @@ Resources:
             Method: POST
             Auth:
               Authorizer: CognitoJwt
+        Speech:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /speech
+            Method: GET
         UnpublishDeck:
           Type: HttpApi
           Properties:
@@ -384,6 +408,11 @@ Resources:
               - Key: state
                 Value: pending
             ExpirationInDays: 1
+          # Answers read aloud: made again if anyone needs them after a year.
+          - Id: expire-speech-audio
+            Status: Enabled
+            Prefix: tts/
+            ExpirationInDays: 365
           - Id: clean-up-incomplete-uploads
             Status: Enabled
             AbortIncompleteMultipartUpload:
@@ -441,6 +470,24 @@ Resources:
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
       DeletionProtectionEnabled: !If [IsProduction, true, false]
+      SSESpecification:
+        SSEEnabled: true
+
+  # Characters sent to Polly per day, overall and per caller (speech.py); expire after 2 days.
+  SpeechUsageTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub ${AWS::StackName}-speech-usage
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: key
+          AttributeType: S
+      KeySchema:
+        - AttributeName: key
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
       SSESpecification:
         SSEEnabled: true
 

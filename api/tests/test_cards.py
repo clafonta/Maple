@@ -7,7 +7,18 @@ import boto3
 import pytest
 from moto import mock_aws
 
-from maple_api import accounts, app, decks, library, media, notes, starter, study, workspaces
+from maple_api import (
+    accounts,
+    app,
+    decks,
+    library,
+    media,
+    notes,
+    speech,
+    starter,
+    study,
+    workspaces,
+)
 
 
 def _table(ddb, name, sk, gsis=()):
@@ -59,6 +70,7 @@ def aws(monkeypatch):
         ("ACCOUNTS_TABLE", "accounts"),
         ("MEDIA_BUCKET", "media"),
         ("LIBRARY_TABLE", "library"),
+        ("SPEECH_USAGE_TABLE", "speech-usage"),
     ]:
         monkeypatch.setenv(env, name)
     caches = [
@@ -70,6 +82,7 @@ def aws(monkeypatch):
         accounts.table,
         media.s3,
         library.table,
+        speech.usage_table,
     ]
     for c in caches:
         c.cache_clear()
@@ -87,6 +100,12 @@ def aws(monkeypatch):
             TableName="accounts",
             AttributeDefinitions=[{"AttributeName": "userId", "AttributeType": "S"}],
             KeySchema=[{"AttributeName": "userId", "KeyType": "HASH"}],
+            BillingMode="PAY_PER_REQUEST",
+        )
+        ddb.create_table(
+            TableName="speech-usage",
+            AttributeDefinitions=[{"AttributeName": "key", "AttributeType": "S"}],
+            KeySchema=[{"AttributeName": "key", "KeyType": "HASH"}],
             BillingMode="PAY_PER_REQUEST",
         )
         ddb.create_table(

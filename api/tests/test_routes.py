@@ -149,6 +149,7 @@ def test_every_signed_in_route_has_the_authorizer_in_the_template():
         "/auth/refresh",
         "/auth/sign-out",
         "/library",
+        "/speech",
     }
     served = [(m, p) for (m, p) in app.ROUTES if p not in public]
     served += [
