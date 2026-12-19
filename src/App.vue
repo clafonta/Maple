@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
-import { LayoutGrid } from '@lucide/vue'
+import { LayoutGrid, Library } from '@lucide/vue'
 import ThemeToggle from '@/components/ThemeToggle.vue'
 import ToastHost from '@/components/ToastHost.vue'
 import { useAuth } from '@/lib/auth'
@@ -42,6 +42,13 @@ watch(
             active-class="bg-butter-100 text-stone-900 dark:bg-stone-800 dark:text-stone-100"
           >
             <LayoutGrid class="size-4" aria-hidden="true" /> Workspaces
+          </RouterLink>
+          <RouterLink
+            to="/library"
+            class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium text-stone-600 transition hover:bg-butter-100 hover:text-stone-900 dark:text-stone-300 dark:hover:bg-stone-800 dark:hover:text-stone-100"
+            active-class="bg-butter-100 text-stone-900 dark:bg-stone-800 dark:text-stone-100"
+          >
+            <Library class="size-4" aria-hidden="true" /> Library
           </RouterLink>
           <ThemeToggle />
         </nav>

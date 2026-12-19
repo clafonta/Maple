@@ -1,4 +1,4 @@
-"""Starter workspaces: two ready-made workspaces every account gets once, so there's
+"""Starter workspaces: three ready-made workspaces every account gets once, so there's
 something to study straight away.
 
 They're added the first time the account's workspaces are listed after sign-in (accounts
@@ -55,6 +55,43 @@ STARTER: list[tuple[str, list[tuple[str, str, list[tuple[str, str]]]]]] = [
                     ("To realize", "Darse cuenta de"),
                     ("To get used to", "Acostumbrarse a"),
                     ("To make a decision", "Tomar una decisión"),
+                ],
+            ),
+        ],
+    ),
+    (
+        "English to Japanese",
+        [
+            (
+                "Simple",
+                "Everyday words and phrases, with readings over the kanji.",
+                [
+                    ("Hello", "こんにちは"),
+                    ("Thank you", "ありがとう"),
+                    ("Please", "お 願[ねが]いします"),
+                    ("Good morning", "おはようございます"),
+                    ("Goodbye", "さようなら"),
+                    ("Excuse me", "すみません"),
+                    ("Water", "水[みず]"),
+                    ("Cat", "猫[ねこ]"),
+                    ("Japan", "日本[にほん]"),
+                    ("To eat", "食[た]べる"),
+                ],
+            ),
+            (
+                "Advanced",
+                "Set phrases, polite forms and experience with ～たことがある.",
+                [
+                    ("Nice to meet you.", "はじめまして。"),
+                    ("I'm looking forward to it.", "楽[たの]しみにしています。"),
+                    ("I have been to Japan before.", "日本[にほん]に 行[い]ったことがあります。"),
+                    ("It can't be helped.", "仕方[しかた]がない。"),
+                    ("Take care of yourself. (to someone unwell)", "お 大事[だいじ]に。"),
+                    ("I want to eat sushi.", "寿司[すし]が 食[た]べたいです。"),
+                    ("I don't understand Japanese well.", "日本語[にほんご]がよく 分[わ]かりません。"),
+                    ("Thank you for your hard work.", "お 疲[つか]れ 様[さま]でした。"),
+                    ("Could you say that once more, please?", "もう 一度[いちど] 言[い]ってください。"),
+                    ("To get used to", "慣[な]れる"),
                 ],
             ),
         ],

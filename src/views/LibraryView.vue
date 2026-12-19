@@ -1,0 +1,321 @@
+<script setup lang="ts">
+// The Library: ready-made decks (lib/library) to search, preview and copy into a workspace.
+// Open to everyone; adding one without an account starts Maple on this device. The copy is
+// an ordinary deck: change it, study it, delete it.
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { Check, LoaderCircle, Plus, Search, X } from '@lucide/vue'
+import RubyText from '@/components/RubyText.vue'
+import {
+  createDeck,
+  createWorkspace,
+  errorMessage,
+  importNotes,
+  listWorkspaces,
+  type Workspace,
+} from '@/lib/api'
+import { authed, useAuth } from '@/lib/auth'
+import {
+  deckNameIn,
+  searchLibrary,
+  suggestedWorkspace,
+  TOPICS,
+  type LibraryDeck,
+  type Topic,
+} from '@/lib/library'
+import { useToast } from '@/lib/toast'
+
+const route = useRoute()
+const router = useRouter()
+const auth = useAuth()
+const toast = useToast()
+
+const query = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const topic = ref<Topic | null>(null)
+// Keep the search in the address, so it can be shared and survives Back.
+watch(query, (q) => void router.replace({ query: q.trim() ? { q } : {} }))
+
+const matches = computed(() => searchLibrary(query.value, topic.value ?? undefined))
+const searching = computed(() => !!query.value.trim() || !!topic.value)
+/** Browsing (no search): the decks under their topics. */
+const groups = computed(() =>
+  TOPICS.map((t) => ({ topic: t, decks: matches.value.filter((m) => m.deck.topic === t) })).filter(
+    (g) => g.decks.length,
+  ),
+)
+
+const PREVIEW = 6
+const previewing = ref(new Set<string>())
+function togglePreview(id: string) {
+  const s = new Set(previewing.value)
+  if (!s.delete(id)) s.add(id)
+  previewing.value = s
+}
+
+// ------------------------------------------------------------------ adding
+
+const NEW = '__new__'
+const adding = ref<LibraryDeck | null>(null)
+const workspaces = ref<Workspace[] | null>(null)
+const target = ref('')
+const busy = ref(false)
+const addError = ref('')
+const hasWorkspace = computed(
+  () => auth.state.status === 'signed-in' || auth.state.status === 'device',
+)
+
+async function openAdd(deck: LibraryDeck) {
+  adding.value = deck
+  addError.value = ''
+  if (hasWorkspace.value) await loadWorkspaces(deck)
+}
+
+async function loadWorkspaces(deck: LibraryDeck) {
+  try {
+    workspaces.value ??= (await authed((t) => listWorkspaces(t))).workspaces
+    // The workspace it belongs in (lib/library), or a new one by that name.
+    const name = suggestedWorkspace(deck).toLowerCase()
+    target.value = workspaces.value.find((w) => w.name.toLowerCase() === name)?.id ?? NEW
+  } catch (err) {
+    addError.value = errorMessage(err)
+  }
+}
+
+/** No account yet: start on this device, as the home page's "Start studying" does. */
+async function startHere() {
+  auth.startDevice()
+  if (adding.value) await loadWorkspaces(adding.value)
+}
+
+async function add() {
+  const deck = adding.value
+  if (!deck || busy.value) return
+  busy.value = true
+  addError.value = ''
+  try {
+    const ws =
+      target.value === NEW
+        ? (await authed((t) => createWorkspace(t, suggestedWorkspace(deck)))).workspace
+        : workspaces.value!.find((w) => w.id === target.value)!
+    const { deck: made } = await authed((t) =>
+      createDeck(t, ws.id, { name: deckNameIn(deck, ws.name), description: deck.description }),
+    )
+    const notes = deck.cards.map(([front, back]) => ({
+      style: 'basic' as const,
+      fields: { front, back },
+    }))
+    for (let i = 0; i < notes.length; i += 50)
+      await authed((t) => importNotes(t, ws.id, made.id, notes.slice(i, i + 50)))
+    toast.success(`Added “${deck.name}” to ${ws.name}.`)
+    await router.push({ name: 'deck', params: { id: ws.id, deckId: made.id } })
+  } catch (err) {
+    addError.value = errorMessage(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+const chip =
+  'rounded-full border px-3.5 py-1.5 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-butter-500'
+const chipOn =
+  'border-butter-300 bg-butter-200 text-butter-950 dark:border-butter-300 dark:bg-butter-300'
+const chipOff =
+  'border-stone-200 bg-white text-stone-600 hover:border-butter-300 hover:text-stone-900 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-300 dark:hover:text-stone-100'
+const primary =
+  'inline-flex items-center justify-center gap-2 rounded-xl bg-butter-400 px-4 py-2 font-semibold text-butter-950 shadow-sm transition hover:bg-butter-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-butter-600 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-butter-300 dark:hover:bg-butter-200'
+const secondary =
+  'inline-flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-stone-600 transition hover:bg-butter-100 hover:text-stone-900 dark:text-stone-300 dark:hover:bg-stone-800 dark:hover:text-stone-100'
+</script>
+
+<template>
+  <div class="pt-6">
+    <h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">Library</h1>
+    <p class="mt-1 text-stone-600 dark:text-stone-400">
+      Ready-made decks. Add one to a workspace and it’s yours to study and change.
+    </p>
+
+    <div class="relative mt-6">
+      <Search
+        class="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-stone-400"
+        aria-hidden="true"
+      />
+      <label for="library-search" class="sr-only">Search the Library</label>
+      <input
+        id="library-search"
+        v-model="query"
+        type="search"
+        autocomplete="off"
+        placeholder="Search decks and cards"
+        class="w-full rounded-2xl border border-stone-200 bg-white py-3 pr-4 pl-12 text-stone-900 outline-none transition placeholder:text-stone-400 focus:border-butter-500 focus:ring-4 focus:ring-butter-200 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100 dark:placeholder:text-stone-500 dark:focus:border-butter-400 dark:focus:ring-butter-400/20"
+      />
+    </div>
+
+    <div class="mt-4 flex flex-wrap gap-2" role="group" aria-label="Topics">
+      <button
+        type="button"
+        :class="[chip, topic === null ? chipOn : chipOff]"
+        :aria-pressed="topic === null"
+        @click="topic = null"
+      >
+        All topics
+      </button>
+      <button
+        v-for="t in TOPICS"
+        :key="t"
+        type="button"
+        :class="[chip, topic === t ? chipOn : chipOff]"
+        :aria-pressed="topic === t"
+        @click="topic = topic === t ? null : t"
+      >
+        {{ t }}
+      </button>
+    </div>
+
+    <p
+      v-if="searching"
+      class="mt-6 text-sm text-stone-500 dark:text-stone-400"
+      role="status"
+      aria-live="polite"
+    >
+      {{ matches.length }} {{ matches.length === 1 ? 'deck' : 'decks' }}
+    </p>
+    <p v-if="!matches.length" class="mt-10 text-center text-stone-500 dark:text-stone-400">
+      Nothing matches “{{ query.trim() }}”.
+      <button
+        type="button"
+        class="font-medium underline underline-offset-4"
+        @click="((query = ''), (topic = null))"
+      >
+        Show every deck
+      </button>
+    </p>
+
+    <section v-for="g in groups" :key="g.topic" class="mt-8" :aria-labelledby="`topic-${g.topic}`">
+      <h2
+        :id="`topic-${g.topic}`"
+        class="text-sm font-semibold tracking-wide text-butter-700 uppercase dark:text-butter-300"
+      >
+        {{ g.topic }}
+      </h2>
+      <ul class="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+        <li
+          v-for="{ deck, card } in g.decks"
+          :key="deck.id"
+          class="flex min-w-0 flex-col rounded-2xl border border-butter-100 bg-white/70 p-5 dark:border-stone-800 dark:bg-stone-900/60"
+        >
+          <h3 class="font-semibold">{{ deck.name }}</h3>
+          <p class="mt-1 text-sm text-stone-600 dark:text-stone-400">{{ deck.description }}</p>
+          <p class="mt-1 text-xs text-stone-500 dark:text-stone-400">
+            {{ deck.cards.length }} cards
+          </p>
+          <p
+            v-if="card"
+            class="mt-2 truncate rounded-lg bg-butter-50 px-2.5 py-1.5 text-sm dark:bg-stone-800/60"
+          >
+            <span class="text-stone-500 dark:text-stone-400">Card:</span>
+            <RubyText :text="card[0]" /> → <RubyText :text="card[1]" />
+          </p>
+
+          <ul
+            v-if="previewing.has(deck.id)"
+            class="mt-3 divide-y divide-stone-100 rounded-xl border border-stone-100 text-sm dark:divide-stone-800 dark:border-stone-800"
+            :aria-label="`Cards in ${deck.name}`"
+          >
+            <li
+              v-for="([front, back], i) in deck.cards.slice(0, PREVIEW)"
+              :key="i"
+              class="grid grid-cols-2 gap-3 px-3 py-2"
+            >
+              <span class="min-w-0 break-words"><RubyText :text="front" /></span>
+              <span class="min-w-0 font-medium break-words"><RubyText :text="back" /></span>
+            </li>
+            <li
+              v-if="deck.cards.length > PREVIEW"
+              class="px-3 py-2 text-xs text-stone-500 dark:text-stone-400"
+            >
+              and {{ deck.cards.length - PREVIEW }} more
+            </li>
+          </ul>
+
+          <!-- Add to a workspace -->
+          <div
+            v-if="adding?.id === deck.id"
+            class="mt-4 rounded-xl border border-butter-200 bg-butter-50/60 p-4 dark:border-stone-700 dark:bg-stone-800/40"
+          >
+            <template v-if="!hasWorkspace">
+              <p class="text-sm text-stone-700 dark:text-stone-300">
+                Start without an account: your decks are saved in this browser. You can sign in
+                later to have them on every device.
+              </p>
+              <div class="mt-3 flex gap-2">
+                <button type="button" :class="primary" @click="startHere">Start and add</button>
+                <button type="button" :class="secondary" @click="adding = null">Cancel</button>
+              </div>
+            </template>
+            <template v-else-if="workspaces">
+              <label
+                :for="`target-${deck.id}`"
+                class="block text-sm font-medium text-stone-700 dark:text-stone-300"
+                >Add to</label
+              >
+              <select
+                :id="`target-${deck.id}`"
+                v-model="target"
+                class="mt-1 w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-stone-900 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
+              >
+                <option v-for="w in workspaces" :key="w.id" :value="w.id">{{ w.name }}</option>
+                <option
+                  v-if="
+                    !workspaces.some(
+                      (w) => w.name.toLowerCase() === suggestedWorkspace(deck).toLowerCase(),
+                    )
+                  "
+                  :value="NEW"
+                >
+                  New workspace: {{ suggestedWorkspace(deck) }}
+                </option>
+              </select>
+              <div class="mt-3 flex gap-2">
+                <button type="button" :class="primary" :disabled="busy" @click="add">
+                  <LoaderCircle v-if="busy" class="size-4 animate-spin" aria-hidden="true" />
+                  <Check v-else class="size-4" aria-hidden="true" />
+                  Add deck
+                </button>
+                <button type="button" :class="secondary" :disabled="busy" @click="adding = null">
+                  Cancel
+                </button>
+              </div>
+            </template>
+            <LoaderCircle
+              v-else-if="!addError"
+              class="size-5 animate-spin text-butter-600"
+              aria-label="Loading"
+            />
+            <p
+              v-if="addError"
+              class="mt-3 text-sm font-medium text-rose-600 dark:text-rose-400"
+              role="alert"
+            >
+              {{ addError }}
+            </p>
+          </div>
+
+          <div v-else class="mt-auto flex gap-2 pt-4">
+            <button type="button" :class="primary" @click="openAdd(deck)">
+              <Plus class="size-4" aria-hidden="true" /> Add
+            </button>
+            <button
+              type="button"
+              :class="secondary"
+              :aria-expanded="previewing.has(deck.id)"
+              @click="togglePreview(deck.id)"
+            >
+              <X v-if="previewing.has(deck.id)" class="size-4" aria-hidden="true" />
+              {{ previewing.has(deck.id) ? 'Hide cards' : 'Preview' }}
+            </button>
+          </div>
+        </li>
+      </ul>
+    </section>
+  </div>
+</template>

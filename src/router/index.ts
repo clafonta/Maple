@@ -90,6 +90,8 @@ const router = createRouter({
       path: '/workspaces/:id/decks/:deckId/practice',
       redirect: (to) => ({ name: 'study', params: to.params, query: to.query }),
     },
+    // Ready-made decks, open to everyone.
+    { path: '/library', name: 'library', component: () => import('@/views/LibraryView.vue') },
     { path: '/status', name: 'status', component: () => import('@/views/StatusView.vue') },
     { path: '/privacy', name: 'privacy', component: () => import('@/views/PrivacyView.vue') },
     { path: '/terms', name: 'terms', component: () => import('@/views/TermsView.vue') },

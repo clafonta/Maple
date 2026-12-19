@@ -45,6 +45,43 @@ export const STARTER: StarterWorkspace[] = [
     ],
   },
   {
+    name: 'English to Japanese',
+    decks: [
+      {
+        name: 'Simple',
+        description: 'Everyday words and phrases, with readings over the kanji.',
+        cards: [
+          ['Hello', 'こんにちは'],
+          ['Thank you', 'ありがとう'],
+          ['Please', 'お 願[ねが]いします'],
+          ['Good morning', 'おはようございます'],
+          ['Goodbye', 'さようなら'],
+          ['Excuse me', 'すみません'],
+          ['Water', '水[みず]'],
+          ['Cat', '猫[ねこ]'],
+          ['Japan', '日本[にほん]'],
+          ['To eat', '食[た]べる'],
+        ],
+      },
+      {
+        name: 'Advanced',
+        description: 'Set phrases, polite forms and experience with ～たことがある.',
+        cards: [
+          ['Nice to meet you.', 'はじめまして。'],
+          ["I'm looking forward to it.", '楽[たの]しみにしています。'],
+          ['I have been to Japan before.', '日本[にほん]に 行[い]ったことがあります。'],
+          ["It can't be helped.", '仕方[しかた]がない。'],
+          ['Take care of yourself. (to someone unwell)', 'お 大事[だいじ]に。'],
+          ['I want to eat sushi.', '寿司[すし]が 食[た]べたいです。'],
+          ["I don't understand Japanese well.", '日本語[にほんご]がよく 分[わ]かりません。'],
+          ['Thank you for your hard work.', 'お 疲[つか]れ 様[さま]でした。'],
+          ['Could you say that once more, please?', 'もう 一度[いちど] 言[い]ってください。'],
+          ['To get used to', '慣[な]れる'],
+        ],
+      },
+    ],
+  },
+  {
     name: 'Organic Chemistry',
     decks: [
       {

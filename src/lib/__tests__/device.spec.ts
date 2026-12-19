@@ -57,15 +57,22 @@ async function addImage(ws: string, token = T, fetchImpl?: typeof fetch) {
 describe('Maple on this device', () => {
   it('starts with the starter workspaces, once', async () => {
     const first = (await listWorkspaces(T)).workspaces
-    expect(first.map((w) => w.name)).toEqual(['English to Spanish', 'Organic Chemistry'])
+    expect(first.map((w) => w.name)).toEqual([
+      'English to Spanish',
+      'English to Japanese',
+      'Organic Chemistry',
+    ])
     const decks = (await listDecks(T, first[0]!.id)).decks
     expect(decks.map((d) => [d.name, d.cardCount])).toEqual([
       ['Advanced', 10],
       ['Simple', 10],
     ])
     await deleteWorkspace(T, first[0]!.id)
-    expect((await listWorkspaces(T)).workspaces.map((w) => w.name)).toEqual(['Organic Chemistry'])
-    expect(await deviceSummary(store)).toEqual({ decks: 2, cards: 18 })
+    expect((await listWorkspaces(T)).workspaces.map((w) => w.name)).toEqual([
+      'English to Japanese',
+      'Organic Chemistry',
+    ])
+    expect(await deviceSummary(store)).toEqual({ decks: 4, cards: 38 })
   })
 
   it('makes the cards each style asks for, and keeps deck counts', async () => {
@@ -169,12 +176,17 @@ describe('moving device decks into an account', () => {
     const acc = account(accountStore())
     const progress: number[] = []
     const result = await moveDeviceDecks('acc', (p) => progress.push(p.done), acc, store)
-    expect(result).toEqual({ moved: 1, skipped: 4, cards: 1, imagesRefused: 0 })
-    expect(progress).toEqual([0, 1, 2, 3, 4, 5])
+    expect(result).toEqual({ moved: 1, skipped: 6, cards: 1, imagesRefused: 0 })
+    expect(progress).toEqual([0, 1, 2, 3, 4, 5, 6, 7])
 
     const accWs = (await listWorkspaces('acc', acc)).workspaces
-    expect(accWs.map((w) => w.name)).toEqual(['English to Spanish', 'Organic Chemistry', 'Biology'])
-    const bio = accWs[2]!.id
+    expect(accWs.map((w) => w.name)).toEqual([
+      'English to Spanish',
+      'English to Japanese',
+      'Organic Chemistry',
+      'Biology',
+    ])
+    const bio = accWs[3]!.id
     const cells = (await listDecks('acc', bio, acc)).decks[0]!
     const [moved] = (await listNotes('acc', bio, cells.id, acc)).notes
     expect(moved!.fields.front).toBe('Nucleus')
@@ -189,7 +201,7 @@ describe('moving device decks into an account', () => {
 
     const acc = account(accountStore())
     const result = await moveDeviceDecks('acc', () => {}, acc, store)
-    expect(result).toMatchObject({ moved: 1, skipped: 3, cards: 11 })
+    expect(result).toMatchObject({ moved: 1, skipped: 5, cards: 11 })
     const accSpanish = (await listWorkspaces('acc', acc)).workspaces[0]!.id
     expect((await listDecks('acc', accSpanish, acc)).decks.map((d) => d.name)).toEqual([
       'Advanced',

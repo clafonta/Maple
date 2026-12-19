@@ -453,15 +453,16 @@ def test_new_accounts_get_the_starter_workspaces_once(aws):
     accounts.record_sign_in("new-user", "+14155550100")
     expected = {
         "English to Spanish": {"Simple": 10, "Advanced": 10},
+        "English to Japanese": {"Simple": 10, "Advanced": 10},
         "Organic Chemistry": {"Lecture 1": 8, "Lecture 2": 10},
     }
     assert starter_summary("new-user") == expected
     names = [w["name"] for w in call("GET", "/workspaces", sub="new-user")[1]["workspaces"]]
-    assert names == ["English to Spanish", "Organic Chemistry"]
+    assert names == ["English to Spanish", "English to Japanese", "Organic Chemistry"]
     # Listing again adds nothing, even after a starter workspace is renamed.
     ws = call("GET", "/workspaces", sub="new-user")[1]["workspaces"][0]
     call("PATCH", f"/workspaces/{ws['id']}", {"name": "Spanish"}, sub="new-user")
-    assert len(call("GET", "/workspaces", sub="new-user")[1]["workspaces"]) == 2
+    assert len(call("GET", "/workspaces", sub="new-user")[1]["workspaces"]) == 3
     assert starter.seed("new-user") == 0
 
 
@@ -472,7 +473,7 @@ def test_starter_skips_names_the_account_already_has(aws):
     assert accounts.get_account("no-account") is None
     call("POST", "/workspaces", {"name": "organic chemistry"}, sub="old-user")
     names = [w["name"] for w in call("GET", "/workspaces", sub="old-user")[1]["workspaces"]]
-    assert sorted(names) == ["English to Spanish", "organic chemistry"]
+    assert sorted(names) == ["English to Japanese", "English to Spanish", "organic chemistry"]
 
 
 def test_starter_cards_are_all_valid():
