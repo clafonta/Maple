@@ -1,8 +1,9 @@
 <script setup lang="ts">
-// The Library: ready-made decks (lib/library) to search, preview and copy into a workspace.
-// Open to everyone; adding one without an account starts Maple on this device. The copy is
-// an ordinary deck: change it, study it, delete it.
-import { computed, ref, watch } from 'vue'
+// The Library: ready-made decks (lib/library) to search, preview and copy into a workspace:
+// the ones built into the app plus the ones admins published (GET /library). Open to
+// everyone; adding one without an account starts Maple on this device. The copy is an
+// ordinary deck: change it, study it, delete it.
+import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { Check, ChevronRight, LoaderCircle, Plus, Search, X } from '@lucide/vue'
 import RubyText from '@/components/RubyText.vue'
@@ -12,16 +13,21 @@ import {
   createDeck,
   createWorkspace,
   errorMessage,
+  getLibrary,
   importNotes,
   listWorkspaces,
+  unpublishDeck,
+  type PublishedDeck,
   type Workspace,
 } from '@/lib/api'
+import { CLOZE, clozePlain } from '@/lib/cards'
 import { authed, useAuth } from '@/lib/auth'
 import {
   deckNameIn,
   searchLibrary,
   suggestedWorkspace,
   TOPICS,
+  withPublished,
   type LibraryDeck,
   type Topic,
 } from '@/lib/library'
@@ -37,7 +43,42 @@ const topic = ref<Topic | null>(null)
 // Keep the search in the address, so it can be shared and survives Back.
 watch(query, (q) => void router.replace({ query: q.trim() ? { q } : {} }))
 
-const matches = computed(() => searchLibrary(query.value, topic.value ?? undefined))
+// Published decks join the built-in ones when they arrive; if the API can't be reached, the
+// built-in decks are still all there.
+const published = ref<PublishedDeck[]>([])
+onMounted(async () => {
+  try {
+    published.value = (await getLibrary()).decks
+  } catch {
+    // Offline or not configured: the built-in decks only.
+  }
+})
+const allDecks = computed(() => withPublished(published.value))
+const matches = computed(() => searchLibrary(query.value, topic.value ?? undefined, allDecks.value))
+/** A card as listed: question → answer. Cloze cards show their blanks, then the full text. */
+function sides([front, back, style]: LibraryDeck['cards'][number]): [string, string] {
+  return style === 'cloze' ? [front.replace(CLOZE, '[…]'), clozePlain(front)] : [front, back]
+}
+
+// Admins can take a published deck out of the Library here too.
+const isAdmin = computed(() => auth.state.status === 'signed-in' && !!auth.state.account?.admin)
+const removingId = ref<string | null>(null)
+async function removePublished(deck: LibraryDeck) {
+  if (removingId.value) return
+  if (!window.confirm(`Remove “${deck.name}” from the Library? Copies people added stay theirs.`))
+    return
+  removingId.value = deck.id
+  addError.value = null
+  try {
+    await authed((t) => unpublishDeck(t, deck.id))
+    published.value = published.value.filter((d) => d.id !== deck.id)
+    toast.success(`Removed “${deck.name}” from the Library.`)
+  } catch (err) {
+    addError.value = { id: deck.id, message: errorMessage(err) }
+  } finally {
+    removingId.value = null
+  }
+}
 const searching = computed(() => !!query.value.trim() || !!topic.value)
 /** Browsing (no search): the decks under their topics. */
 const groups = computed(() =>
@@ -102,8 +143,8 @@ async function copyInto(deck: LibraryDeck, ws: Workspace) {
       if (!(err instanceof ApiError && err.code === 'deck_name_taken') || n >= 20) throw err
     }
   }
-  const notes = deck.cards.map(([front, back]) => ({
-    style: 'basic' as const,
+  const notes = deck.cards.map(([front, back, style]) => ({
+    style: style ?? ('basic' as const),
     fields: { front, back },
   }))
   for (let i = 0; i < notes.length; i += 50)
@@ -251,7 +292,7 @@ const secondary =
             class="mt-2 truncate rounded-lg bg-butter-50 px-2.5 py-1.5 text-sm dark:bg-stone-800/60"
           >
             <span class="text-stone-500 dark:text-stone-400">Card:</span>
-            <RubyText :text="card[0]" /> → <RubyText :text="card[1]" />
+            <RubyText :text="sides(card)[0]" /> → <RubyText :text="sides(card)[1]" />
           </p>
 
           <ul
@@ -260,12 +301,12 @@ const secondary =
             :aria-label="`Cards in ${deck.name}`"
           >
             <li
-              v-for="([front, back], i) in deck.cards.slice(0, PREVIEW)"
+              v-for="(c, i) in deck.cards.slice(0, PREVIEW)"
               :key="i"
               class="grid grid-cols-2 gap-3 px-3 py-2"
             >
-              <span class="min-w-0 break-words"><RubyText :text="front" /></span>
-              <span class="min-w-0 font-medium break-words"><RubyText :text="back" /></span>
+              <span class="min-w-0 break-words"><RubyText :text="sides(c)[0]" /></span>
+              <span class="min-w-0 font-medium break-words"><RubyText :text="sides(c)[1]" /></span>
             </li>
             <li
               v-if="deck.cards.length > PREVIEW"
@@ -365,6 +406,16 @@ const secondary =
             >
               <X v-if="previewing.has(deck.id)" class="size-4" aria-hidden="true" />
               {{ previewing.has(deck.id) ? 'Hide cards' : 'Preview' }}
+            </button>
+            <button
+              v-if="isAdmin && deck.published"
+              type="button"
+              :class="secondary"
+              class="text-rose-600 dark:text-rose-400"
+              :disabled="removingId === deck.id"
+              @click="removePublished(deck)"
+            >
+              Remove
             </button>
           </div>
           <p

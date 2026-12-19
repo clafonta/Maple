@@ -89,7 +89,7 @@ def test_me_uses_jwt_claims(monkeypatch):
             "authorizer": {"jwt": {"claims": {"sub": "user-1"}}},
         },
     }
-    assert call(event) == (200, {"account": {"userId": "user-1", "phone": PHONE}})
+    assert call(event) == (200, {"account": {"userId": "user-1", "phone": PHONE, "admin": False}})
 
 
 def test_me_without_claims_is_401():
@@ -142,7 +142,14 @@ def test_every_signed_in_route_has_the_authorizer_in_the_template():
         if event["Type"] == "HttpApi" and (props.get("Auth") or {}).get("Authorizer"):
             authorized.add((props["Method"], re.sub(r"\{[^}]+\}", "x", props["Path"])))
 
-    public = {"/health", "/auth/start", "/auth/verify", "/auth/refresh", "/auth/sign-out"}
+    public = {
+        "/health",
+        "/auth/start",
+        "/auth/verify",
+        "/auth/refresh",
+        "/auth/sign-out",
+        "/library",
+    }
     served = [(m, p) for (m, p) in app.ROUTES if p not in public]
     served += [
         (m, re.sub(r"\(\?P<\w+>\[\^/\]\+\)", "x", pattern.pattern).strip("^$"))

@@ -15,6 +15,8 @@ export interface Account {
   phone: string
   createdAt: string
   lastSignInAt: string
+  /** In the admins group: may publish decks to the Library. */
+  admin?: boolean
 }
 
 export interface ApiTokens {
@@ -513,6 +515,46 @@ export function answerCard(
 /** Start a deck fresh: forget which cards need work and how often each was missed. */
 /** Move a deck, with its cards, progress and images, to another workspace. It keeps its id;
  * a name the other workspace already has becomes "Name (2)". */
+/** A deck an admin published to the Library: [front, back] cards, with a style when not basic. */
+export interface PublishedDeck {
+  id: string
+  topic: string
+  name: string
+  description: string
+  cards: [front: string, back: string, style?: CardStyle][]
+  publishedAt: string
+  updatedAt: string
+}
+
+/** The published Library: open to everyone, no sign-in. */
+export function getLibrary(fetchImpl: typeof fetch = fetch) {
+  return request<{ decks: PublishedDeck[] }>('/library', { method: 'GET' }, fetchImpl)
+}
+
+/** Copy one of your decks into the Library, or update the copy (admins only). */
+export function publishDeck(
+  accessToken: string,
+  workspaceId: string,
+  deckId: string,
+  body: { topic: string; name: string; description: string },
+  fetchImpl: typeof fetch = fetch,
+) {
+  return request<{ deck: PublishedDeck; skipped: number; updated: boolean }>(
+    `${decksPath(workspaceId, deckId)}/publish`,
+    jsonWithToken(accessToken, 'POST', body),
+    fetchImpl,
+  )
+}
+
+/** Take a deck out of the Library (admins only). Copies people added stay theirs. */
+export function unpublishDeck(accessToken: string, id: string, fetchImpl: typeof fetch = fetch) {
+  return request<{ status: string }>(
+    `/library/${encodeURIComponent(id)}`,
+    { method: 'DELETE', headers: bearer(accessToken) },
+    fetchImpl,
+  )
+}
+
 export function moveDeck(
   accessToken: string,
   workspaceId: string,
@@ -587,6 +629,11 @@ const MESSAGES: Record<string, string> = {
   invalid_deck_name: 'Give the deck a name of up to 100 characters.',
   invalid_description: 'Keep the description to 280 characters.',
   deck_name_taken: 'This workspace already has a deck with that name.',
+  forbidden: 'Only Maple admins can do that.',
+  invalid_topic: 'Choose a topic.',
+  nothing_to_publish: 'Add cards with text before publishing this deck.',
+  deck_too_large: 'Decks of up to 1,000 cards can be published.',
+  library_deck_not_found: 'That deck isn’t in the Library anymore.',
   deck_limit: 'This workspace has reached the limit of 200 decks.',
   deck_not_found: "That deck doesn't exist, or it isn't yours.",
   invalid_name: 'Give the workspace a name of up to 60 characters.',

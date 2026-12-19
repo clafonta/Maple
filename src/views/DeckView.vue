@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { ChevronRight, Download, FolderInput, LoaderCircle, Pencil, RotateCcw } from '@lucide/vue'
+import {
+  ChevronRight,
+  Download,
+  FolderInput,
+  Library,
+  LoaderCircle,
+  Pencil,
+  RotateCcw,
+} from '@lucide/vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import DeckForm from '@/components/DeckForm.vue'
 import DeckNotes from '@/components/DeckNotes.vue'
@@ -12,24 +20,32 @@ import {
   createWorkspace,
   errorMessage,
   getDeck,
+  getLibrary,
   getWorkspace,
   listWorkspaces,
   moveDeck,
+  publishDeck,
   resetDeck,
+  unpublishDeck,
   updateDeck,
   type Deck,
   type Note,
   type Workspace,
 } from '@/lib/api'
-import { authed } from '@/lib/auth'
+import { authed, useAuth } from '@/lib/auth'
+import { TOPICS, type Topic } from '@/lib/library'
 import { useToast } from '@/lib/toast'
 import { needsWorkCount } from '@/lib/study'
 
 const props = defineProps<{ id: string; deckId: string }>()
 
+const auth = useAuth()
+/** In the admins group (Cognito): may publish decks to the Library. */
+const isAdmin = computed(() => auth.state.status === 'signed-in' && !!auth.state.account?.admin)
+
 /**
- * Less frequent deck actions, behind the ⋮ button. Export and Reset only when the deck has
- * cards.
+ * Less frequent deck actions, behind the ⋮ button. Export, Reset and (for admins) Publish
+ * only when the deck has cards.
  */
 const moreActions = computed<MenuItem[]>(() => {
   const move: MenuItem = {
@@ -42,9 +58,86 @@ const moreActions = computed<MenuItem[]>(() => {
   return [
     move,
     { label: 'Export cards', to: { name: 'deck-export', params }, icon: Download },
+    ...(isAdmin.value
+      ? [{ label: 'Publish to Library', onSelect: askPublish, icon: Library }]
+      : []),
     { label: 'Reset progress', onSelect: askReset, icon: RotateCcw, danger: true },
   ]
 })
+
+// ------------------------------------------------------------------ publish (admins)
+// Copy this deck into the Library for everyone, or update the copy published before. The
+// server checks the admins group too; the menu item only hides it from everyone else.
+
+const publishing = ref(false)
+const publishBusy = ref(false)
+const publishError = ref('')
+/** Whether it's in the Library already: null while checking. */
+const inLibrary = ref<boolean | null>(null)
+const pubTopic = ref<Topic>('Languages')
+const pubName = ref('')
+const pubDescription = ref('')
+
+async function askPublish() {
+  if (!deck.value) return
+  publishError.value = ''
+  inLibrary.value = null
+  publishing.value = true
+  const ws = workspace.value?.name
+  pubName.value = ws && ws !== 'General' ? `${ws}: ${deck.value.name}` : deck.value.name
+  pubDescription.value = deck.value.description ?? ''
+  try {
+    const found = (await getLibrary()).decks.find((d) => d.id === props.deckId)
+    inLibrary.value = !!found
+    if (found) {
+      pubTopic.value = found.topic as Topic
+      pubName.value = found.name
+      pubDescription.value = found.description
+    }
+  } catch (err) {
+    publishError.value = errorMessage(err)
+  }
+}
+
+async function confirmPublish() {
+  if (publishBusy.value || inLibrary.value === null) return
+  publishBusy.value = true
+  publishError.value = ''
+  try {
+    const body = {
+      topic: pubTopic.value,
+      name: pubName.value.trim(),
+      description: pubDescription.value.trim(),
+    }
+    const res = await authed((t) => publishDeck(t, props.id, props.deckId, body))
+    publishing.value = false
+    const left = res.skipped
+      ? ` ${res.skipped} ${res.skipped === 1 ? 'card' : 'cards'} with only an image ${res.skipped === 1 ? 'was' : 'were'} left out.`
+      : ''
+    toast.success(
+      `${res.updated ? 'Updated' : 'Published'} “${res.deck.name}” in the Library.${left}`,
+    )
+  } catch (err) {
+    publishError.value = errorMessage(err)
+  } finally {
+    publishBusy.value = false
+  }
+}
+
+async function removeFromLibrary() {
+  if (publishBusy.value) return
+  publishBusy.value = true
+  publishError.value = ''
+  try {
+    await authed((t) => unpublishDeck(t, props.deckId))
+    publishing.value = false
+    toast.success('Removed from the Library. Copies people already added stay theirs.')
+  } catch (err) {
+    publishError.value = errorMessage(err)
+  } finally {
+    publishBusy.value = false
+  }
+}
 
 // ------------------------------------------------------------------ move
 // To another workspace, or a new one named here. Cards, progress and images go with it.
@@ -310,6 +403,61 @@ watch(() => [props.id, props.deckId], load, { immediate: true })
         </template>
         <LoaderCircle
           v-else-if="!moveError"
+          class="mt-4 size-5 animate-spin text-butter-600"
+          aria-label="Loading"
+        />
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        :open="publishing"
+        :title="inLibrary ? `Update ${deck.name} in the Library` : `Publish ${deck.name}`"
+        :confirm-label="inLibrary ? 'Update' : 'Publish'"
+        busy-label="Saving"
+        tone="primary"
+        :icon="Library"
+        :busy="publishBusy"
+        :error="publishError"
+        @confirm="confirmPublish"
+        @cancel="publishing = false"
+      >
+        <p>
+          Everyone can find it in the Library and add a copy. Cards keep their text; images stay
+          here.
+        </p>
+        <template v-if="inLibrary !== null">
+          <label for="pub-topic" class="mt-4 block text-sm font-medium">Topic</label>
+          <SelectField id="pub-topic" v-model="pubTopic" class="mt-1">
+            <option v-for="t in TOPICS" :key="t" :value="t">{{ t }}</option>
+          </SelectField>
+          <label for="pub-name" class="mt-3 block text-sm font-medium">Name in the Library</label>
+          <input
+            id="pub-name"
+            v-model="pubName"
+            type="text"
+            maxlength="100"
+            autocomplete="off"
+            class="mt-1 w-full rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-stone-900 outline-none transition placeholder:text-stone-400 focus:border-butter-500 focus:ring-4 focus:ring-butter-200 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100 dark:placeholder:text-stone-500 dark:focus:border-butter-400 dark:focus:ring-butter-400/20"
+          />
+          <label for="pub-description" class="mt-3 block text-sm font-medium">Description</label>
+          <textarea
+            id="pub-description"
+            v-model="pubDescription"
+            rows="2"
+            maxlength="280"
+            class="mt-1 w-full rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-stone-900 outline-none transition placeholder:text-stone-400 focus:border-butter-500 focus:ring-4 focus:ring-butter-200 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100 dark:placeholder:text-stone-500 dark:focus:border-butter-400 dark:focus:ring-butter-400/20"
+          />
+          <button
+            v-if="inLibrary"
+            type="button"
+            class="mt-3 text-sm font-medium text-rose-600 underline underline-offset-4 hover:text-rose-700 disabled:opacity-50 dark:text-rose-400"
+            :disabled="publishBusy"
+            @click="removeFromLibrary"
+          >
+            Remove from the Library
+          </button>
+        </template>
+        <LoaderCircle
+          v-else-if="!publishError"
           class="mt-4 size-5 animate-spin text-butter-600"
           aria-label="Loading"
         />

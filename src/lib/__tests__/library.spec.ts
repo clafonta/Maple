@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { deckNameIn, LIBRARY, searchLibrary, suggestedWorkspace, TOPICS } from '../library'
+import {
+  deckNameIn,
+  LIBRARY,
+  searchLibrary,
+  suggestedWorkspace,
+  TOPICS,
+  withPublished,
+} from '../library'
 
 describe('the Library', () => {
   it('has valid decks: unique ids, a known topic, distinct non-empty cards', () => {
@@ -45,5 +52,37 @@ describe('adding a Library deck', () => {
     const fr = deck('english-to-french-essentials')
     expect(deckNameIn(fr, 'English to French')).toBe('Essentials')
     expect(deckNameIn(fr, 'Languages')).toBe('English to French: Essentials')
+  })
+})
+
+describe('published decks', () => {
+  const pub = (id: string, topic: string, name: string) => ({
+    id,
+    topic,
+    name,
+    description: '',
+    cards: [['{{c1::Zanzibar}} is an archipelago', '', 'cloze']] as [
+      string,
+      string,
+      'cloze',
+    ][],
+    publishedAt: '2026-12-19T00:00:00Z',
+    updatedAt: '2026-12-19T00:00:00Z',
+  })
+
+  it('join the built-in decks after their topic’s built-in ones, unknown topics left out', () => {
+    const all = withPublished([
+      pub('p1', 'Geography', 'Capitals of Portugal'),
+      pub('p2', 'Cooking', 'X'),
+    ])
+    const geo = all.filter((d) => d.topic === 'Geography')
+    expect(geo.at(-1)).toMatchObject({ id: 'p1', published: true })
+    expect(all.some((d) => d.id === 'p2')).toBe(false)
+    expect(all.length).toBe(LIBRARY.length + 1)
+  })
+
+  it('are searched with the rest, cards included', () => {
+    const all = withPublished([pub('p1', 'Geography', 'Iberia')])
+    expect(searchLibrary('zanzibar', undefined, all).map((m) => m.deck.id)).toEqual(['p1'])
   })
 })

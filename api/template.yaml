@@ -76,11 +76,14 @@ Resources:
           NOTES_TABLE: !Ref NotesTable
           CARDS_TABLE: !Ref CardsTable
           REVIEWS_TABLE: !Ref ReviewsTable
+          LIBRARY_TABLE: !Ref LibraryTable
           MEDIA_BUCKET: !Ref MediaBucket
           GRADER_MODEL: us.anthropic.claude-haiku-4-5-20251001-v1:0
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref AccountsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref LibraryTable
         - DynamoDBCrudPolicy:
             TableName: !Ref WorkspacesTable
         - DynamoDBCrudPolicy:
@@ -297,6 +300,22 @@ Resources:
             Method: POST
             Auth:
               Authorizer: CognitoJwt
+        PublishDeck:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /workspaces/{workspaceId}/decks/{deckId}/publish
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwt
+        UnpublishDeck:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /library/{libraryId}
+            Method: DELETE
+            Auth:
+              Authorizer: CognitoJwt
         GradeAnswer:
           Type: HttpApi
           Properties:
@@ -397,6 +416,27 @@ Resources:
           AttributeType: S
       KeySchema:
         - AttributeName: userId
+          KeyType: HASH
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      DeletionProtectionEnabled: !If [IsProduction, true, false]
+      SSESpecification:
+        SSEEnabled: true
+
+  # The published Library (library.py): decks admins copied for everyone, keyed by the
+  # deck they came from. Read by anyone through GET /library.
+  LibraryTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub ${AWS::StackName}-library
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: deckId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: deckId
           KeyType: HASH
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
@@ -590,6 +630,15 @@ Resources:
       UserPoolTags:
         project: maple
         environment: !Ref Environment
+
+  # Who may publish to the Library (library.py). Members are added in Cognito, never by the
+  # app: aws cognito-idp admin-add-user-to-group --group-name admins ...
+  AdminsGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      UserPoolId: !Ref UserPool
+      GroupName: admins
+      Description: Can publish, update and remove decks in the Library.
 
   UserPoolClient:
     Type: AWS::Cognito::UserPoolClient

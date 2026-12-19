@@ -21,6 +21,7 @@ from maple_api import (
     auth,
     decks,
     grading,
+    library,
     media,
     notes,
     starter,
@@ -105,6 +106,7 @@ def auth_verify(event: Event) -> Response:
     tokens = auth.verify(phone, code, required_str(body, "flow", 10), body.get("session"))
     claims = auth.id_token_claims(tokens["idToken"])
     account = accounts.record_sign_in(claims["sub"], claims.get("phone_number", phone))
+    account["admin"] = library.is_admin(claims)
     return json_response(200, {"tokens": tokens, "account": account})
 
 
@@ -118,20 +120,47 @@ def auth_sign_out(event: Event) -> Response:
     return json_response(200, {"status": "signed_out"})
 
 
+def claims_of(event: Event) -> dict[str, Any]:
+    """The access token's claims, which API Gateway's authorizer has already verified."""
+    return event.get("requestContext", {}).get("authorizer", {}).get("jwt", {}).get("claims", {})
+
+
 def user_id(event: Event) -> str:
-    """The signed-in user's Cognito sub, from the access token API Gateway already verified."""
-    claims = event.get("requestContext", {}).get("authorizer", {}).get("jwt", {}).get("claims", {})
-    sub = claims.get("sub")
+    """The signed-in user's Cognito sub."""
+    sub = claims_of(event).get("sub")
     if not sub:
         raise ApiError("unauthorized", 401)
     return sub
+
+
+def admin_id(event: Event) -> str:
+    """The signed-in user's sub, if they're in the admins group (Library publishing)."""
+    owner = user_id(event)
+    if not library.is_admin(claims_of(event)):
+        raise ApiError("forbidden", 403)
+    return owner
 
 
 def me(event: Event) -> Response:
     account = accounts.get_account(user_id(event))
     if account is None:
         return error_response("account_not_found", 404)
-    return json_response(200, {"account": account})
+    return json_response(200, {"account": {**account, "admin": library.is_admin(claims_of(event))}})
+
+
+def get_library(_event: Event) -> Response:
+    return json_response(200, {"decks": library.list_decks()})
+
+
+def publish_deck(event: Event, workspace_id: str, deck_id: str) -> Response:
+    owner = admin_id(event)
+    return json_response(200, library.publish(owner, workspace_id, deck_id, json_body(event)))
+
+
+def unpublish_deck(event: Event, library_id: str) -> Response:
+    admin_id(event)
+    library.unpublish(library_id)
+    return json_response(200, {"status": "deleted"})
 
 
 def list_workspaces(event: Event) -> Response:
@@ -268,6 +297,7 @@ ROUTES: dict[tuple[str, str], Route] = {
     ("GET", "/me"): me,
     ("GET", "/workspaces"): list_workspaces,
     ("POST", "/workspaces"): create_workspace,
+    ("GET", "/library"): get_library,
 }
 
 # Routes with a path parameter: (method, pattern, handler(event, **params)).
@@ -306,8 +336,14 @@ PATTERN_ROUTES += [
     ("DELETE", re.compile(_DECK + r"/notes/(?P<note_id>[^/]+)$"), delete_note),
     ("POST", re.compile(_DECK + r"/reset$"), reset_deck),
     ("POST", re.compile(_DECK + r"/move$"), move_deck),
+    ("POST", re.compile(_DECK + r"/publish$"), publish_deck),
     ("POST", re.compile(_DECK + r"/cards/(?P<card_id>[^/]+)/grade$"), grade_answer),
     ("POST", re.compile(_DECK + r"/cards/(?P<card_id>[^/]+)/answer$"), answer_card),
+]
+
+
+PATTERN_ROUTES += [
+    ("DELETE", re.compile(r"^/library/(?P<library_id>[^/]+)$"), unpublish_deck),
 ]
 
 

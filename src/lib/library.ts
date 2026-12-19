@@ -1,7 +1,9 @@
 // The Library: ready-made decks anyone can browse and copy into a workspace. They belong to no
-// one, live in the app (no account or server needed to browse), and a copy is the user's own
-// to change. The starter decks are in it too.
+// one, and a copy is the user's own to change. Two kinds: the decks built into the app (here,
+// with the starter decks) and the decks admins published from their workspaces (GET /library,
+// api/src/maple_api/library.py), which the Library page adds with withPublished().
 
+import type { CardStyle, PublishedDeck } from './api'
 import { STARTER } from './device/starter'
 import { rubyBase } from './furigana'
 
@@ -21,7 +23,10 @@ export interface LibraryDeck {
   topic: Topic
   name: string
   description: string
-  cards: [front: string, back: string][]
+  /** [front, back], with the card style when it isn't basic (published decks). */
+  cards: [front: string, back: string, style?: CardStyle][]
+  /** Published by an admin, rather than built into the app. */
+  published?: boolean
 }
 
 const STARTER_TOPIC: Record<string, Topic> = {
@@ -566,24 +571,44 @@ export function searchable(text: string): string {
   return rubyBase(text).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
 }
 
+/** The built-in decks and the published ones, in topic order (a published deck after the
+ * built-in ones of its topic). A published deck with an unknown topic is left out. */
+export function withPublished(published: PublishedDeck[]): LibraryDeck[] {
+  const extra: LibraryDeck[] = published
+    .filter((d) => (TOPICS as string[]).includes(d.topic))
+    .map((d) => ({
+      id: d.id,
+      topic: d.topic as Topic,
+      name: d.name,
+      description: d.description,
+      cards: d.cards,
+      published: true,
+    }))
+  return TOPICS.flatMap((t) => [...LIBRARY, ...extra].filter((d) => d.topic === t))
+}
+
 export interface LibraryMatch {
   deck: LibraryDeck
   /** A card that matched when the deck's name and description didn't. */
-  card?: [string, string]
+  card?: LibraryDeck['cards'][number]
 }
 
 /** The decks that match every word of `query`, in their name, topic, description or cards. */
-export function searchLibrary(query: string, topic?: Topic): LibraryMatch[] {
+export function searchLibrary(
+  query: string,
+  topic?: Topic,
+  decks: LibraryDeck[] = LIBRARY,
+): LibraryMatch[] {
   const words = searchable(query).split(/\s+/).filter(Boolean)
   const out: LibraryMatch[] = []
-  for (const deck of LIBRARY) {
+  for (const deck of decks) {
     if (topic && deck.topic !== topic) continue
     const about = searchable(`${deck.name} ${deck.topic} ${deck.description}`)
     if (words.every((w) => about.includes(w))) {
       out.push({ deck })
       continue
     }
-    const all = searchable(deck.cards.flat().join(' '))
+    const all = searchable(deck.cards.map(([f, b]) => `${f} ${b}`).join(' '))
     if (!words.every((w) => about.includes(w) || all.includes(w))) continue
     const card = deck.cards.find(([f, b]) => {
       const text = searchable(`${f} ${b}`)

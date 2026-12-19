@@ -7,7 +7,7 @@ import boto3
 import pytest
 from moto import mock_aws
 
-from maple_api import accounts, app, decks, media, notes, starter, study, workspaces
+from maple_api import accounts, app, decks, library, media, notes, starter, study, workspaces
 
 
 def _table(ddb, name, sk, gsis=()):
@@ -58,6 +58,7 @@ def aws(monkeypatch):
         ("REVIEWS_TABLE", "reviews"),
         ("ACCOUNTS_TABLE", "accounts"),
         ("MEDIA_BUCKET", "media"),
+        ("LIBRARY_TABLE", "library"),
     ]:
         monkeypatch.setenv(env, name)
     caches = [
@@ -68,6 +69,7 @@ def aws(monkeypatch):
         notes.reviews_table,
         accounts.table,
         media.s3,
+        library.table,
     ]
     for c in caches:
         c.cache_clear()
@@ -87,15 +89,24 @@ def aws(monkeypatch):
             KeySchema=[{"AttributeName": "userId", "KeyType": "HASH"}],
             BillingMode="PAY_PER_REQUEST",
         )
+        ddb.create_table(
+            TableName="library",
+            AttributeDefinitions=[{"AttributeName": "deckId", "AttributeType": "S"}],
+            KeySchema=[{"AttributeName": "deckId", "KeyType": "HASH"}],
+            BillingMode="PAY_PER_REQUEST",
+        )
         yield
     for c in caches:
         c.cache_clear()
 
 
-def call(method, path, body=None, sub="user-1", query=None):
+def call(method, path, body=None, sub="user-1", query=None, groups=None):
+    claims = {"sub": sub}
+    if groups is not None:
+        claims["cognito:groups"] = groups  # as API Gateway passes it: "[admins]"
     ctx = {
         "http": {"method": method, "path": path},
-        "authorizer": {"jwt": {"claims": {"sub": sub}}},
+        "authorizer": {"jwt": {"claims": claims}},
     }
     event = {"rawPath": path, "requestContext": ctx}
     if body is not None:
