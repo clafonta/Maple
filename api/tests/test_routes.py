@@ -119,3 +119,34 @@ def test_record_sign_in_and_get_account():
     assert account["userId"] == "user-1" and account["phone"] == PHONE
     assert accounts.get_account("user-1", tbl) == account
     assert accounts.get_account("nobody", tbl) is None
+
+
+def test_every_signed_in_route_has_the_authorizer_in_the_template():
+    """A route the app serves but template.yaml doesn't list falls to the catch-all, which has
+    no authorizer: API Gateway then checks no token, and signed-in calls fail with 401."""
+    import re
+    from pathlib import Path
+
+    import yaml
+
+    class Loader(yaml.SafeLoader):
+        pass
+
+    Loader.add_multi_constructor("!", lambda loader, suffix, node: None)  # !Ref, !Sub...
+    template = yaml.load(
+        (Path(__file__).parent.parent / "template.yaml").read_text(), Loader=Loader
+    )
+    authorized = set()
+    for event in template["Resources"]["ApiFunction"]["Properties"]["Events"].values():
+        props = event["Properties"]
+        if event["Type"] == "HttpApi" and (props.get("Auth") or {}).get("Authorizer"):
+            authorized.add((props["Method"], re.sub(r"\{[^}]+\}", "x", props["Path"])))
+
+    public = {"/health", "/auth/start", "/auth/verify", "/auth/refresh", "/auth/sign-out"}
+    served = [(m, p) for (m, p) in app.ROUTES if p not in public]
+    served += [
+        (m, re.sub(r"\(\?P<\w+>\[\^/\]\+\)", "x", pattern.pattern).strip("^$"))
+        for m, pattern, _ in app.PATTERN_ROUTES
+    ]
+    missing = [route for route in served if route not in authorized]
+    assert not missing, f"add these to template.yaml with the CognitoJwt authorizer: {missing}"

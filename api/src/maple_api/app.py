@@ -246,11 +246,12 @@ def answer_card(event: Event, workspace_id: str, deck_id: str, card_id: str) -> 
 
 
 def move_deck(event: Event, workspace_id: str, deck_id: str) -> Response:
+    owner = user_id(event)
     body = json_body(event)
     to = body.get("workspaceId")
     if not isinstance(to, str) or not to:
         raise ApiError("invalid_workspace", 400)
-    deck = notes.move_deck(user_id(event), workspace_id, deck_id, to)
+    deck = notes.move_deck(owner, workspace_id, deck_id, to)
     return json_response(200, {"deck": deck})
 
 

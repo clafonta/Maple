@@ -289,6 +289,14 @@ Resources:
             Method: POST
             Auth:
               Authorizer: CognitoJwt
+        MoveDeck:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /workspaces/{workspaceId}/decks/{deckId}/move
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwt
         GradeAnswer:
           Type: HttpApi
           Properties:
