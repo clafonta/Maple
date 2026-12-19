@@ -4,16 +4,25 @@ import { hasCJK, rubyBase, rubyReading } from './furigana'
 
 export type Verdict = 'correct' | 'close' | 'wrong'
 
+const CJK = '[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}]'
+/** "...", "…", "……" or "⋯": the gaps in a pattern like 不仅...还... or "not only... but also...". */
+const ELLIPSIS = /(?:\.{2,}|[…⋯])+/gu
+/** A space between two Chinese or Japanese characters, which don't use spaces between words. */
+const CJK_SPACE = new RegExp(`(?<=${CJK}) (?=${CJK})`, 'gu')
+
 /**
  * Case, spacing and surrounding punctuation don't count, nor full-width letters (ＡＢＣ, as a
- * Japanese or Chinese keyboard may type them) or half-width katakana.
+ * Japanese or Chinese keyboard may type them) or half-width katakana. Ellipses don't count
+ * either: 不仅还, 不仅 还 and 不仅…还… all match 不仅...还...
  */
 export function normalize(text: string): string {
   return text
     .normalize('NFKC')
     .toLowerCase()
+    .replace(ELLIPSIS, ' ')
     .replace(/\s+/g, ' ')
     .trim()
+    .replace(CJK_SPACE, '')
     .replace(/^[\s.,;:!?¡¿"'“”‘’「『（]+|[\s.,;:!?"'“”‘’。、」』）…]+$/gu, '')
 }
 

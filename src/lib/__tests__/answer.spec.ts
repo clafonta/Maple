@@ -6,6 +6,26 @@ it('normalize ignores case, spacing and surrounding punctuation', () => {
   expect(normalize('¿Qué?')).toBe('qué')
 })
 
+it('normalize ignores ellipses, and spaces between Chinese or Japanese characters', () => {
+  expect(normalize('不仅...还...')).toBe('不仅还')
+  expect(normalize('不仅…还…')).toBe('不仅还')
+  expect(normalize('不仅 还')).toBe('不仅还')
+  expect(normalize('not only... but also...')).toBe('not only but also')
+  expect(normalize('not only...but also')).toBe('not only but also')
+  expect(normalize('3.5 U.S.')).toBe('3.5 u.s') // single dots stay
+  expect(normalize('你好 world')).toBe('你好 world')
+})
+
+it.each([
+  ['不仅还', '不仅...还... (bùjǐn hái)'],
+  ['不仅...还...', '不仅...还... (bùjǐn hái)'],
+  ['不仅……还……', '不仅...还... (bùjǐn hái)'],
+  ['bùjǐn hái', '不仅...还... (bùjǐn hái)'],
+  ['first then', 'first... then...'],
+])('pattern answers: %s matches %s', (typed, answer) => {
+  expect(checkAnswer(typed, answer).verdict).toBe('correct')
+})
+
 it('acceptedAnswers splits listed answers and drops notes in parentheses', () => {
   expect(acceptedAnswers('to say; to tell')).toEqual(['to say; to tell', 'to say', 'to tell'])
   expect(acceptedAnswers('to be able to (can)\nPreterite: pude')).toContain('to be able to')
