@@ -2,6 +2,8 @@
 // device token go to this browser instead (device-only use, see lib/device).
 
 import { DEVICE_BASE, DEVICE_TOKEN, deviceFetch } from './device'
+import type { CardStyle, PublishedDeck } from './types'
+export type { CardStyle, PublishedDeck } from './types'
 
 export interface HealthResponse {
   status: 'ok'
@@ -361,8 +363,6 @@ export function updateDeck(
   )
 }
 
-export type CardStyle = 'basic' | 'basic_reversed' | 'cloze'
-
 export interface NoteFields {
   front: string
   back: string
@@ -515,16 +515,6 @@ export function answerCard(
 /** Start a deck fresh: forget which cards need work and how often each was missed. */
 /** Move a deck, with its cards, progress and images, to another workspace. It keeps its id;
  * a name the other workspace already has becomes "Name (2)". */
-/** A deck an admin published to the Library: [front, back] cards, with a style when not basic. */
-export interface PublishedDeck {
-  id: string
-  topic: string
-  name: string
-  description: string
-  cards: [front: string, back: string, style?: CardStyle][]
-  publishedAt: string
-  updatedAt: string
-}
 
 /** The published Library: open to everyone, no sign-in. */
 export function getLibrary(fetchImpl: typeof fetch = fetch) {

@@ -1,18 +1,35 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="description" content="Maple: simple flashcards for the web." />
     <meta name="theme-color" content="#fff8d9" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#1c1917" media="(prefers-color-scheme: dark)" />
+    <!-- PREVIEW -->
+    <!-- The title and link preview; the build writes each Library deck its own (src/lib/libraryPages.ts). -->
     <title>Maple</title>
+    <meta name="description" content="Maple: simple flashcards for the web." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Maple" />
+    <meta property="og:title" content="Maple" />
+    <meta
+      property="og:description"
+      content="Simple flashcards for the web. Make a deck or add one from the Library, and study it anywhere."
+    />
+    <meta property="og:url" content="https://getmaple.cards/" />
+    <meta property="og:image" content="https://getmaple.cards/brand/share-card.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Maple" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <!-- /PREVIEW -->
     <script>
       // Apply the saved theme before first paint (see src/lib/theme.ts).
       try {
         var t = localStorage.getItem('maple.theme')
-        var dark = t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+        var dark =
+          t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
         document.documentElement.classList.toggle('dark', dark)
       } catch (e) {}
     </script>

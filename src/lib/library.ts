@@ -3,7 +3,7 @@
 // with the starter decks) and the decks admins published from their workspaces (GET /library,
 // api/src/maple_api/library.py), which the Library page adds with withPublished().
 
-import type { CardStyle, PublishedDeck } from './api'
+import type { CardStyle, PublishedDeck } from './types'
 import { STARTER } from './device/starter'
 import { rubyBase } from './furigana'
 
