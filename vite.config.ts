@@ -12,7 +12,8 @@ import vueDevTools from 'vite-plugin-vue-devtools'
 //
 // Leave server.port unset: `local run` picks a free port and passes it.
 /**
- * After the build, a page per Library deck with its own link preview (src/lib/libraryPages.ts):
+ * After the build, a page and a share image per Library deck, for link previews
+ * (src/lib/libraryPages.ts, build/shareImages.ts):
  * the built-in decks, and the published ones the API has now. If the API can't be reached, the
  * built-in decks still get theirs.
  */
@@ -26,7 +27,8 @@ function libraryPages(): Plugin {
     },
     async closeBundle() {
       const { LIBRARY, withPublished } = await import('./src/lib/library')
-      const { deckMeta, withMeta } = await import('./src/lib/libraryPages')
+      const { deckMeta, PAGE_ID, SHARE_IMAGE, withMeta } = await import('./src/lib/libraryPages')
+      const { shareImage } = await import('./build/shareImages')
       let decks = LIBRARY
       if (apiUrl) {
         try {
@@ -41,12 +43,31 @@ function libraryPages(): Plugin {
       }
       const dist = fileURLToPath(new URL('./dist/', import.meta.url))
       const html = await readFile(`${dist}index.html`, 'utf8')
+      await mkdir(`${dist}og`, { recursive: true })
+      let pages = 0
       for (const deck of decks) {
+        if (!PAGE_ID.test(deck.id)) {
+          console.warn(`Library pages: skipped deck id ${JSON.stringify(deck.id)}`)
+          continue
+        }
+        const meta = deckMeta(deck)
+        try {
+          const png = await shareImage({
+            name: deck.name,
+            topic: deck.topic,
+            cardCount: deck.cards.length,
+          })
+          await writeFile(`${dist}og/${deck.id}.png`, png)
+        } catch (err) {
+          console.warn(`Library pages: no image for ${deck.id} (${(err as Error).message})`)
+          meta.image = SHARE_IMAGE
+        }
         const dir = `${dist}library/${deck.id}`
         await mkdir(dir, { recursive: true })
-        await writeFile(`${dir}/index.html`, withMeta(html, deckMeta(deck)))
+        await writeFile(`${dir}/index.html`, withMeta(html, meta))
+        pages++
       }
-      console.log(`Library pages: ${decks.length} decks`)
+      console.log(`Library pages: ${pages} decks, each with its share image`)
     },
   }
 }

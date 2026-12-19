@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { LIBRARY } from '../library'
-import { deckMeta, SHARE_IMAGE, withMeta } from '../libraryPages'
+import { deckMeta, PAGE_ID, withMeta } from '../libraryPages'
 
 const html = readFileSync('index.html', 'utf8')
 
@@ -15,7 +15,9 @@ describe('Library link previews', () => {
     )
     expect(page).toMatch(/og:description" content="[^"]*25 cards, free to add in Maple\./)
     expect(page).toContain('content="https://getmaple.cards/library/capitals-of-europe"')
-    expect(page).toContain(SHARE_IMAGE)
+    expect(page).toContain(
+      '<meta property="og:image" content="https://getmaple.cards/og/capitals-of-europe.png" />',
+    )
     // Maple's own tags are replaced, not repeated; the rest of the page is untouched.
     expect(page.match(/<title>/g)).toHaveLength(1)
     expect(page.match(/og:title/g)).toHaveLength(1)
@@ -33,5 +35,10 @@ describe('Library link previews', () => {
     const page = withMeta(html, meta)
     expect(page).toContain('Less &lt;than&gt; &amp; &quot;quotes&quot; · Maple Library')
     expect(meta.description).toBe('1 card, free to add in Maple.')
+  })
+
+  it('give every Library deck an id the build can use as a file name', () => {
+    for (const deck of LIBRARY) expect(deck.id).toMatch(PAGE_ID)
+    expect('../../etc').not.toMatch(PAGE_ID)
   })
 })
