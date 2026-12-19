@@ -3,9 +3,12 @@
 // the ones built into the app plus the ones admins published (GET /library). Open to
 // everyone; adding one without an account starts Maple on this device. The copy is an
 // ordinary deck: change it, study it, delete it.
-import { computed, onMounted, ref, watch } from 'vue'
+//
+// With deckId (/library/<id>, the link Share gives) it shows just that deck with all its
+// cards, to look through before adding it.
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { Check, ChevronRight, LoaderCircle, Plus, Search, X } from '@lucide/vue'
+import { Check, ChevronRight, LoaderCircle, Plus, Search, Share2, X } from '@lucide/vue'
 import RubyText from '@/components/RubyText.vue'
 import SelectField from '@/components/SelectField.vue'
 import {
@@ -33,6 +36,8 @@ import {
 } from '@/lib/library'
 import { useToast } from '@/lib/toast'
 
+const props = defineProps<{ deckId?: string }>()
+
 const route = useRoute()
 const router = useRouter()
 const auth = useAuth()
@@ -41,16 +46,22 @@ const toast = useToast()
 const query = ref(typeof route.query.q === 'string' ? route.query.q : '')
 const topic = ref<Topic | null>(null)
 // Keep the search in the address, so it can be shared and survives Back.
-watch(query, (q) => void router.replace({ query: q.trim() ? { q } : {} }))
+watch(query, (q) => {
+  if (!props.deckId) void router.replace({ query: q.trim() ? { q } : {} })
+})
 
 // Published decks join the built-in ones when they arrive; if the API can't be reached, the
 // built-in decks are still all there.
 const published = ref<PublishedDeck[]>([])
+/** Whether the published decks have arrived (or failed to). */
+const loaded = ref(false)
 onMounted(async () => {
   try {
     published.value = (await getLibrary()).decks
   } catch {
     // Offline or not configured: the built-in decks only.
+  } finally {
+    loaded.value = true
   }
 })
 const allDecks = computed(() => withPublished(published.value))
@@ -80,15 +91,57 @@ async function removePublished(deck: LibraryDeck) {
   }
 }
 const searching = computed(() => !!query.value.trim() || !!topic.value)
-/** Browsing (no search): the decks under their topics. */
-const groups = computed(() =>
-  TOPICS.map((t) => ({ topic: t, decks: matches.value.filter((m) => m.deck.topic === t) })).filter(
-    (g) => g.decks.length,
-  ),
+/** The shared deck (/library/<id>), once it's known. */
+const single = computed(() =>
+  props.deckId ? allDecks.value.find((d) => d.id === props.deckId) : undefined,
 )
+/** Browsing (no search): the decks under their topics. One deck: just it. */
+const groups = computed(() => {
+  if (props.deckId)
+    return single.value ? [{ topic: single.value.topic, decks: [{ deck: single.value }] }] : []
+  return TOPICS.map((t) => ({
+    topic: t,
+    decks: matches.value.filter((m) => m.deck.topic === t),
+  })).filter((g) => g.decks.length)
+})
+
+// The tab (and a shared link's preview, where the browser uses it) names the deck.
+const pageTitle = document.title
+watch(single, (deck) => (document.title = deck ? `${deck.name} · Maple Library` : pageTitle), {
+  immediate: true,
+})
+onUnmounted(() => (document.title = pageTitle))
+
+// ------------------------------------------------------------------ sharing
+// A link to the deck's own page: the phone's share sheet where there is one, else copied.
+
+async function share(deck: LibraryDeck) {
+  const url = new URL(
+    router.resolve({ name: 'library-deck', params: { deckId: deck.id } }).href,
+    location.origin,
+  ).href
+  const data = { title: deck.name, text: `${deck.name}: a deck in the Maple Library`, url }
+  if (navigator.share && (!navigator.canShare || navigator.canShare(data))) {
+    try {
+      await navigator.share(data)
+      return
+    } catch (err) {
+      if ((err as Error).name === 'AbortError') return // closed the share sheet
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url)
+    toast.success('Link copied. Anyone with it can look through the deck and add it.')
+  } catch {
+    window.prompt('Copy this link:', url)
+  }
+}
 
 const PREVIEW = 6
+/** How many cards a deck shows: all of them on its own page. */
+const previewCount = computed(() => (props.deckId ? Infinity : PREVIEW))
 const previewing = ref(new Set<string>())
+const isPreviewing = (id: string) => !!props.deckId || previewing.value.has(id)
 function togglePreview(id: string) {
   const s = new Set(previewing.value)
   if (!s.delete(id)) s.add(id)
@@ -207,82 +260,126 @@ const secondary =
 
 <template>
   <div class="pt-6">
-    <h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">Library</h1>
-    <p class="mt-1 text-stone-600 dark:text-stone-400">
-      Ready-made decks. Add one and it’s yours to study and change: it goes to General, or choose a
-      workspace with Add to….
-    </p>
-
-    <div class="relative mt-6">
-      <Search
-        class="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-stone-400"
-        aria-hidden="true"
-      />
-      <label for="library-search" class="sr-only">Search the Library</label>
-      <input
-        id="library-search"
-        v-model="query"
-        type="search"
-        autocomplete="off"
-        placeholder="Search decks and cards"
-        class="w-full rounded-2xl border border-stone-200 bg-white py-3 pr-4 pl-12 text-stone-900 outline-none transition placeholder:text-stone-400 focus:border-butter-500 focus:ring-4 focus:ring-butter-200 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100 dark:placeholder:text-stone-500 dark:focus:border-butter-400 dark:focus:ring-butter-400/20"
-      />
-    </div>
-
-    <div class="mt-4 flex flex-wrap gap-2" role="group" aria-label="Topics">
-      <button
-        type="button"
-        :class="[chip, topic === null ? chipOn : chipOff]"
-        :aria-pressed="topic === null"
-        @click="topic = null"
+    <!-- One shared deck -->
+    <template v-if="deckId">
+      <nav
+        class="flex items-center gap-1 text-sm text-stone-500 dark:text-stone-400"
+        aria-label="Breadcrumb"
       >
-        All topics
-      </button>
-      <button
-        v-for="t in TOPICS"
-        :key="t"
-        type="button"
-        :class="[chip, topic === t ? chipOn : chipOff]"
-        :aria-pressed="topic === t"
-        @click="topic = topic === t ? null : t"
-      >
-        {{ t }}
-      </button>
-    </div>
+        <RouterLink to="/library" class="hover:text-stone-800 dark:hover:text-stone-100">
+          Library
+        </RouterLink>
+        <template v-if="single">
+          <ChevronRight class="size-4 shrink-0" aria-hidden="true" />
+          <span>{{ single.topic }}</span>
+        </template>
+      </nav>
+      <LoaderCircle
+        v-if="!single && !loaded"
+        class="mt-10 size-6 animate-spin text-butter-600"
+        aria-label="Loading"
+      />
+      <div v-else-if="!single" class="mt-10 text-center text-stone-600 dark:text-stone-400">
+        <h1 class="text-xl font-semibold text-stone-800 dark:text-stone-100">
+          That deck isn’t in the Library
+        </h1>
+        <p class="mt-2">It may have been taken out.</p>
+        <RouterLink to="/library" :class="[primary, 'mt-6']">See every deck</RouterLink>
+      </div>
+    </template>
 
-    <p
-      v-if="searching"
-      class="mt-6 text-sm text-stone-500 dark:text-stone-400"
-      role="status"
-      aria-live="polite"
+    <template v-else>
+      <h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">Library</h1>
+      <p class="mt-1 text-stone-600 dark:text-stone-400">
+        Ready-made decks. Add one and it’s yours to study and change: it goes to General, or choose
+        a workspace with Add to….
+      </p>
+
+      <div class="relative mt-6">
+        <Search
+          class="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-stone-400"
+          aria-hidden="true"
+        />
+        <label for="library-search" class="sr-only">Search the Library</label>
+        <input
+          id="library-search"
+          v-model="query"
+          type="search"
+          autocomplete="off"
+          placeholder="Search decks and cards"
+          class="w-full rounded-2xl border border-stone-200 bg-white py-3 pr-4 pl-12 text-stone-900 outline-none transition placeholder:text-stone-400 focus:border-butter-500 focus:ring-4 focus:ring-butter-200 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100 dark:placeholder:text-stone-500 dark:focus:border-butter-400 dark:focus:ring-butter-400/20"
+        />
+      </div>
+
+      <div class="mt-4 flex flex-wrap gap-2" role="group" aria-label="Topics">
+        <button
+          type="button"
+          :class="[chip, topic === null ? chipOn : chipOff]"
+          :aria-pressed="topic === null"
+          @click="topic = null"
+        >
+          All topics
+        </button>
+        <button
+          v-for="t in TOPICS"
+          :key="t"
+          type="button"
+          :class="[chip, topic === t ? chipOn : chipOff]"
+          :aria-pressed="topic === t"
+          @click="topic = topic === t ? null : t"
+        >
+          {{ t }}
+        </button>
+      </div>
+
+      <p
+        v-if="searching"
+        class="mt-6 text-sm text-stone-500 dark:text-stone-400"
+        role="status"
+        aria-live="polite"
+      >
+        {{ matches.length }} {{ matches.length === 1 ? 'deck' : 'decks' }}
+      </p>
+      <p v-if="!matches.length" class="mt-10 text-center text-stone-500 dark:text-stone-400">
+        Nothing matches “{{ query.trim() }}”.
+        <button
+          type="button"
+          class="font-medium underline underline-offset-4"
+          @click="((query = ''), (topic = null))"
+        >
+          Show every deck
+        </button>
+      </p>
+    </template>
+
+    <section
+      v-for="g in groups"
+      :key="g.topic"
+      :class="deckId ? 'mt-4' : 'mt-8'"
+      :aria-labelledby="deckId ? undefined : `topic-${g.topic}`"
     >
-      {{ matches.length }} {{ matches.length === 1 ? 'deck' : 'decks' }}
-    </p>
-    <p v-if="!matches.length" class="mt-10 text-center text-stone-500 dark:text-stone-400">
-      Nothing matches “{{ query.trim() }}”.
-      <button
-        type="button"
-        class="font-medium underline underline-offset-4"
-        @click="((query = ''), (topic = null))"
-      >
-        Show every deck
-      </button>
-    </p>
-
-    <section v-for="g in groups" :key="g.topic" class="mt-8" :aria-labelledby="`topic-${g.topic}`">
       <h2
+        v-if="!deckId"
         :id="`topic-${g.topic}`"
         class="text-sm font-semibold tracking-wide text-butter-700 uppercase dark:text-butter-300"
       >
         {{ g.topic }}
       </h2>
-      <ul class="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+      <ul :class="['mt-3 grid grid-cols-1 gap-3', deckId ? '' : 'md:grid-cols-2']">
         <li
           v-for="{ deck, card } in g.decks"
           :key="deck.id"
           class="flex min-w-0 flex-col rounded-2xl border border-butter-100 bg-white/70 p-5 dark:border-stone-800 dark:bg-stone-900/60"
         >
-          <h3 class="font-semibold">{{ deck.name }}</h3>
+          <h1 v-if="deckId" class="text-2xl font-semibold tracking-tight">{{ deck.name }}</h1>
+          <h3 v-else class="font-semibold">
+            <RouterLink
+              :to="{ name: 'library-deck', params: { deckId: deck.id } }"
+              class="hover:underline hover:underline-offset-4"
+            >
+              {{ deck.name }}
+            </RouterLink>
+          </h3>
           <p class="mt-1 text-sm text-stone-600 dark:text-stone-400">{{ deck.description }}</p>
           <p class="mt-1 text-xs text-stone-500 dark:text-stone-400">
             {{ deck.cards.length }} cards
@@ -296,12 +393,13 @@ const secondary =
           </p>
 
           <ul
-            v-if="previewing.has(deck.id)"
+            v-if="isPreviewing(deck.id)"
             class="mt-3 divide-y divide-stone-100 rounded-xl border border-stone-100 text-sm dark:divide-stone-800 dark:border-stone-800"
+            :class="deckId ? 'order-last mt-5' : ''"
             :aria-label="`Cards in ${deck.name}`"
           >
             <li
-              v-for="(c, i) in deck.cards.slice(0, PREVIEW)"
+              v-for="(c, i) in deck.cards.slice(0, previewCount)"
               :key="i"
               class="grid grid-cols-2 gap-3 px-3 py-2"
             >
@@ -309,10 +407,15 @@ const secondary =
               <span class="min-w-0 font-medium break-words"><RubyText :text="sides(c)[1]" /></span>
             </li>
             <li
-              v-if="deck.cards.length > PREVIEW"
+              v-if="deck.cards.length > previewCount"
               class="px-3 py-2 text-xs text-stone-500 dark:text-stone-400"
             >
-              and {{ deck.cards.length - PREVIEW }} more
+              and {{ deck.cards.length - previewCount }} more ·
+              <RouterLink
+                :to="{ name: 'library-deck', params: { deckId: deck.id } }"
+                class="font-medium underline underline-offset-4"
+                >See all</RouterLink
+              >
             </li>
           </ul>
 
@@ -399,6 +502,7 @@ const secondary =
               <button type="button" :class="secondary" @click="openPicker(deck)">Add to…</button>
             </template>
             <button
+              v-if="!deckId"
               type="button"
               :class="secondary"
               :aria-expanded="previewing.has(deck.id)"
@@ -406,6 +510,16 @@ const secondary =
             >
               <X v-if="previewing.has(deck.id)" class="size-4" aria-hidden="true" />
               {{ previewing.has(deck.id) ? 'Hide cards' : 'Preview' }}
+            </button>
+            <button
+              type="button"
+              :class="secondary"
+              :aria-label="`Share ${deck.name}`"
+              title="Share a link to this deck"
+              @click="share(deck)"
+            >
+              <Share2 class="size-4" aria-hidden="true" />
+              <span :class="deckId ? '' : 'sr-only sm:not-sr-only'">Share</span>
             </button>
             <button
               v-if="isAdmin && deck.published"

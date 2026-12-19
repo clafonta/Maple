@@ -14,10 +14,12 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import os
 import unicodedata
 from datetime import UTC, datetime, timedelta
 from functools import cache
+from pathlib import Path
 from typing import Any
 
 from botocore.exceptions import ClientError
@@ -29,20 +31,10 @@ MAX_TEXT = 300
 DAILY_CHARS = int(os.environ.get("SPEECH_DAILY_CHARS", "200000"))
 DAILY_CHARS_PER_CALLER = int(os.environ.get("SPEECH_DAILY_CHARS_PER_CALLER", "20000"))
 
-# Language (the first part of the app's code: zh-CN -> zh) -> (voice, engine, Polly language).
-# Generative voices where Polly has one, else neural. Checked with describe-voices, Dec 2026.
-VOICES: dict[str, tuple[str, str, str]] = {
-    "en": ("Ruth", "generative", "en-US"),
-    "es": ("Mia", "generative", "es-MX"),
-    "fr": ("Lea", "generative", "fr-FR"),
-    "de": ("Vicki", "generative", "de-DE"),
-    "it": ("Bianca", "generative", "it-IT"),
-    "pt": ("Camila", "generative", "pt-BR"),
-    "ko": ("Seoyeon", "generative", "ko-KR"),
-    "zh": ("Zhiyu", "neural", "cmn-CN"),
-    "ja": ("Kazuha", "neural", "ja-JP"),
-    "ar": ("Hala", "neural", "ar-AE"),
-}
+# Per language (the first part of the app's code: zh-CN -> zh), the voices people can choose
+# in Settings, the default first. Shared with the app (src/lib/voices.ts reads this file):
+# generative voices where Polly has them, else neural. Checked with describe-voices, Dec 2026.
+CATALOG: dict[str, Any] = json.loads((Path(__file__).parent / "voices.json").read_text())
 
 
 @cache
@@ -59,12 +51,19 @@ def usage_table():
     return boto3.resource("dynamodb").Table(os.environ["SPEECH_USAGE_TABLE"])
 
 
-def voice_for(lang: Any) -> tuple[str, str, str]:
+def voice_for(lang: Any, choice: Any = None) -> tuple[str, str, str]:
+    """(voice, engine, Polly language): the chosen voice, or the language's default."""
     code = lang.split("-")[0].lower() if isinstance(lang, str) and lang else "en"
-    voice = VOICES.get(code)
-    if not voice:
+    entry = CATALOG.get(code)
+    if not entry:
         raise ApiError("unsupported_language", 400)
-    return voice
+    voices = entry["voices"]
+    if choice:
+        voices = [v for v in voices if v["id"] == choice]
+        if not voices:
+            raise ApiError("invalid_voice", 400)
+    v = voices[0]
+    return v["id"], v["engine"], v["language"]
 
 
 def clean_text(raw: Any) -> str:
@@ -106,10 +105,10 @@ def _spend(key: str, chars: int, limit: int, expires: int) -> None:
         raise
 
 
-def synthesize(text: Any, lang: Any, caller: str) -> bytes:
-    """MP3 audio of the text in the language's voice, from the bucket or made now."""
+def synthesize(text: Any, lang: Any, caller: str, choice: Any = None) -> bytes:
+    """MP3 audio of the text in the chosen (or the language's) voice, from the bucket or made now."""
     text = clean_text(text)
-    voice, engine, language = voice_for(lang)
+    voice, engine, language = voice_for(lang, choice)
     key = cache_key(voice, engine, text)
     audio = _cached(key)
     if audio is not None:

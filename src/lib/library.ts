@@ -18,7 +18,7 @@ export const TOPICS: Topic[] = [
 ]
 
 export interface LibraryDeck {
-  /** Stable, for links: /library?deck=<id>. */
+  /** Stable, for links: /library/<id>. */
   id: string
   topic: Topic
   name: string

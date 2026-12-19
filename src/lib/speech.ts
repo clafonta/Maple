@@ -9,6 +9,7 @@
 
 import { apiBaseUrl } from './api'
 import { hasCJK, rubyReading } from './furigana'
+import { DEVICE, voiceFor } from './voices'
 
 const SCRIPTS: [RegExp, string][] = [
   [/[぀-ヿ]/, 'ja-JP'], // kana before Han: Japanese mixes both
@@ -199,19 +200,22 @@ export const canSpeak =
 
 // ------------------------------------------------------------------ Polly, through the API
 
-/** Languages the API reads with Polly's natural voices (VOICES in speech.py). */
-const POLLY_LANGS = new Set(['en', 'es', 'fr', 'de', 'it', 'pt', 'ko', 'zh', 'ja', 'ar'])
 const POLLY_MAX = 300
 /** Give up on the API's audio and use the device's voice after this long without sound. */
 const POLLY_WAIT_MS = 4000
 
 const primary = (lang: string) => lang.toLowerCase().split(/[-_]/)[0]!
 
-/** The API's audio for `text`, or undefined when Polly doesn't do that language or text. */
-export function pollyUrl(text: string, lang?: string): string | undefined {
+/**
+ * The API's audio for `text` in `voice` (a Polly voice id; the language's default when left
+ * out), or undefined when Polly doesn't read that language, the text is too long, or the
+ * device's own voice was chosen.
+ */
+export function pollyUrl(text: string, lang?: string, voice?: string): string | undefined {
   const base = apiBaseUrl()
-  if (!base || text.length > POLLY_MAX || !POLLY_LANGS.has(primary(lang ?? 'en'))) return
-  const params = new URLSearchParams({ text, ...(lang ? { lang } : {}) })
+  const choice = voice ?? voiceFor(primary(lang ?? 'en'))
+  if (!base || text.length > POLLY_MAX || !choice || choice === DEVICE) return
+  const params = new URLSearchParams({ text, ...(lang ? { lang } : {}), voice: choice })
   return `${base}/speech?${params}`
 }
 
@@ -219,12 +223,15 @@ let audio: HTMLAudioElement | null = null
 /** Bumped by every speak() and stop, so an earlier answer's fallback can't talk over a newer one. */
 let turn = 0
 
-/** Say `text`, cutting off anything still being said; `lang` is the deck's (deckLang). */
-export function speak(text: string, lang?: string) {
+/**
+ * Say `text`, cutting off anything still being said. `lang` is the deck's (deckLang); `choice`
+ * a voice to use instead of the one chosen in Settings (Settings' Try buttons).
+ */
+export function speak(text: string, lang?: string, choice?: string) {
   if (!canSpeak || !text.trim()) return
   stopSpeaking()
   const voice = speechLang(text) ?? lang
-  const url = typeof Audio !== 'undefined' ? pollyUrl(text, voice) : undefined
+  const url = typeof Audio !== 'undefined' ? pollyUrl(text, voice, choice) : undefined
   if (!url) return deviceSpeak(text, voice)
 
   const mine = ++turn

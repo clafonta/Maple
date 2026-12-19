@@ -92,6 +92,14 @@ const router = createRouter({
     },
     // Ready-made decks, open to everyone.
     { path: '/library', name: 'library', component: () => import('@/views/LibraryView.vue') },
+    // One deck, to share: preview every card, then add it.
+    {
+      path: '/library/:deckId',
+      name: 'library-deck',
+      component: () => import('@/views/LibraryView.vue'),
+      props: true,
+    },
+    { path: '/settings', name: 'settings', component: () => import('@/views/SettingsView.vue') },
     { path: '/status', name: 'status', component: () => import('@/views/StatusView.vue') },
     { path: '/privacy', name: 'privacy', component: () => import('@/views/PrivacyView.vue') },
     { path: '/terms', name: 'terms', component: () => import('@/views/TermsView.vue') },

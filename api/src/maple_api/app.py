@@ -153,7 +153,8 @@ def get_speech(event: Event) -> Response:
     """Polly audio for a card's answer: open to everyone, capped per day (speech.py)."""
     query = event.get("queryStringParameters") or {}
     caller = event.get("requestContext", {}).get("http", {}).get("sourceIp", "unknown")
-    return speech.audio_response(speech.synthesize(query.get("text"), query.get("lang"), caller))
+    audio = speech.synthesize(query.get("text"), query.get("lang"), caller, query.get("voice"))
+    return speech.audio_response(audio)
 
 
 def get_library(_event: Event) -> Response:

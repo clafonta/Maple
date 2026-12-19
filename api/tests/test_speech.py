@@ -25,10 +25,12 @@ def polly(aws, monkeypatch):
     return fake
 
 
-def get(text, lang=None, ip="198.51.100.7"):
+def get(text, lang=None, ip="198.51.100.7", voice=None):
     query = {"text": text}
     if lang:
         query["lang"] = lang
+    if voice:
+        query["voice"] = voice
     event = {
         "rawPath": "/speech",
         "queryStringParameters": query,
@@ -61,6 +63,26 @@ def test_voices(polly):
         ("Ruth", "generative"),
         ("Kazuha", "neural"),
     ]
+
+
+def test_chosen_voice(polly):
+    get("hola", "es-ES", voice="Lucia")
+    get("hola", "es-ES")  # the default voice: made separately, not the cached Lucia
+    get("こんにちは", "ja-JP", voice="Takumi")
+    assert [(c["VoiceId"], c["LanguageCode"]) for c in polly.calls] == [
+        ("Lucia", "es-ES"),
+        ("Mia", "es-MX"),
+        ("Takumi", "ja-JP"),
+    ]
+    res = get("hola", "es-ES", voice="Kazuha")  # not a Spanish voice
+    assert res["statusCode"] == 400 and json.loads(res["body"]) == {"error": "invalid_voice"}
+
+
+def test_every_voice_has_a_default_and_a_known_engine():
+    for entry in speech.CATALOG.values():
+        assert entry["voices"] and entry["name"] and entry["sample"]
+        for v in entry["voices"]:
+            assert v["engine"] in ("generative", "neural") and v["label"]
 
 
 def test_checks_input(polly):

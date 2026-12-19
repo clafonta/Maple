@@ -75,9 +75,11 @@ describe('pollyUrl', () => {
   it('is only for the languages Polly reads, and short answers', () => {
     vi.stubEnv('VITE_API_URL', 'https://api.example.com/')
     expect(pollyUrl('你好', 'zh-CN')).toBe(
-      'https://api.example.com/speech?text=%E4%BD%A0%E5%A5%BD&lang=zh-CN',
+      'https://api.example.com/speech?text=%E4%BD%A0%E5%A5%BD&lang=zh-CN&voice=Zhiyu',
     )
-    expect(pollyUrl('hello')).toBe('https://api.example.com/speech?text=hello')
+    expect(pollyUrl('hello')).toBe('https://api.example.com/speech?text=hello&voice=Ruth')
+    expect(pollyUrl('hola', 'es-ES', 'Lucia')).toContain('voice=Lucia')
+    expect(pollyUrl('hola', 'es-ES', 'device')).toBeUndefined()
     expect(pollyUrl('Привет', 'ru-RU')).toBeUndefined()
     expect(pollyUrl('a'.repeat(301), 'en-US')).toBeUndefined()
     vi.stubEnv('VITE_API_URL', '')
