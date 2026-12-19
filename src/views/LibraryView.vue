@@ -91,9 +91,20 @@ async function removePublished(deck: LibraryDeck) {
   }
 }
 const searching = computed(() => !!query.value.trim() || !!topic.value)
+// A link pasted with text after it (as the Mac's share sheet once copied it) still finds the
+// deck: ids are letters, digits, - and _, so the id is what comes before anything else.
+const deckIdInLink = computed(() => props.deckId?.match(/^[A-Za-z0-9_-]+/)?.[0])
+watch(
+  deckIdInLink,
+  (id) => {
+    if (id && id !== props.deckId)
+      void router.replace({ name: 'library-deck', params: { deckId: id } })
+  },
+  { immediate: true },
+)
 /** The shared deck (/library/<id>), once it's known. */
 const single = computed(() =>
-  props.deckId ? allDecks.value.find((d) => d.id === props.deckId) : undefined,
+  deckIdInLink.value ? allDecks.value.find((d) => d.id === deckIdInLink.value) : undefined,
 )
 /** Browsing (no search): the decks under their topics. One deck: just it. */
 const groups = computed(() => {
@@ -120,8 +131,12 @@ async function share(deck: LibraryDeck) {
     router.resolve({ name: 'library-deck', params: { deckId: deck.id } }).href,
     location.origin,
   ).href
-  const data = { title: deck.name, text: `${deck.name}: a deck in the Maple Library`, url }
-  if (navigator.share && (!navigator.canShare || navigator.canShare(data))) {
+  // Phones get the share sheet; computers copy the link. Only the link and the deck's name go
+  // to the sheet: with any text, the Mac's Copy puts the text after the link too, and that
+  // pasted in the address bar is no deck (the link's preview describes the deck instead).
+  const data = { title: deck.name, url }
+  const phone = matchMedia('(pointer: coarse)').matches
+  if (phone && navigator.share && (!navigator.canShare || navigator.canShare(data))) {
     try {
       await navigator.share(data)
       return
