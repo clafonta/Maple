@@ -61,11 +61,7 @@ describe('published decks', () => {
     topic,
     name,
     description: '',
-    cards: [['{{c1::Zanzibar}} is an archipelago', '', 'cloze']] as [
-      string,
-      string,
-      'cloze',
-    ][],
+    cards: [['{{c1::Zanzibar}} is an archipelago', '', 'cloze']] as [string, string, 'cloze'][],
     publishedAt: '2026-12-19T00:00:00Z',
     updatedAt: '2026-12-19T00:00:00Z',
   })
