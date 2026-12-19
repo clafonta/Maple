@@ -358,6 +358,27 @@ def test_grade_uses_the_side_each_card_asks(deck, claude):
     assert "<expected_answer>Paris</expected_answer>" in text
 
 
+def test_grade_reversed_asks_with_the_other_side(deck, claude):
+    base, *_ = deck
+    note = add(base, "to speak", "hablar")
+    call("POST", f"{base}/cards/{note['id']}-0/grade", {"answer": "to speak", "reversed": True})
+    text = claude.calls[-1]["messages"][0]["content"]
+    assert "<question>hablar</question>" in text
+    assert "<expected_answer>to speak</expected_answer>" in text
+    rev = add(base, "comer", "to eat", style="basic_reversed")
+    call("POST", f"{base}/cards/{rev['id']}-1/grade", {"answer": "to eat", "reversed": True})
+    assert "<question>comer</question>" in claude.calls[-1]["messages"][0]["content"]
+    # Cloze cards have no other side.
+    cz = add(base, "The capital of {{c1::France}} is Paris.", style="cloze")
+    call("POST", f"{base}/cards/{cz['id']}-0/grade", {"answer": "France", "reversed": True})
+    assert "<expected_answer>France</expected_answer>" in claude.calls[-1]["messages"][0]["content"]
+    path = f"{base}/cards/{note['id']}-0/grade"
+    assert call("POST", path, {"answer": "x", "reversed": "yes"}) == (
+        400,
+        {"error": "invalid_answer"},
+    )
+
+
 def test_grade_rejects_bad_input_without_asking_claude(deck, claude):
     base, *_ = deck
     note = add(base)

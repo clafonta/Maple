@@ -158,13 +158,18 @@ describe('checking answers with Claude', () => {
     const fetchImpl = vi
       .fn<typeof fetch>()
       .mockResolvedValue(new Response(JSON.stringify({ verdict: 'correct', feedback: 'Yes.' })))
-    const res = await gradeAnswer('at', 'w1', 'd1', 'n1-0', 'B', fetchImpl)
+    const res = await gradeAnswer('at', 'w1', 'd1', 'n1-0', 'B', false, fetchImpl)
     expect(res).toEqual({ verdict: 'correct', feedback: 'Yes.' })
     const [url, init] = fetchImpl.mock.calls[0]!
     expect(url).toBe('https://api.example.com/workspaces/w1/decks/d1/cards/n1-0/grade')
     expect(init?.method).toBe('POST')
     expect(JSON.parse(init?.body as string)).toEqual({ answer: 'B' })
     expect(init?.signal).toBeInstanceOf(AbortSignal)
+    await gradeAnswer('at', 'w1', 'd1', 'n1-0', 'B', true, fetchImpl)
+    expect(JSON.parse(fetchImpl.mock.calls[1]![1]?.body as string)).toEqual({
+      answer: 'B',
+      reversed: true,
+    })
   })
 
   it('raises grading_unavailable so the local check can stand', async () => {
@@ -174,7 +179,9 @@ describe('checking answers with Claude', () => {
       .mockResolvedValue(
         new Response(JSON.stringify({ error: 'grading_unavailable' }), { status: 503 }),
       )
-    await expect(gradeAnswer('at', 'w1', 'd1', 'n1-0', 'B', fetchImpl)).rejects.toMatchObject({
+    await expect(
+      gradeAnswer('at', 'w1', 'd1', 'n1-0', 'B', false, fetchImpl),
+    ).rejects.toMatchObject({
       code: 'grading_unavailable',
     })
   })

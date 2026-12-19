@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CardStyle, Note, StudyCard } from '../api'
+import { askedTemplate } from '../cards'
 import {
   cardChoices,
   MIN_ROUND,
@@ -52,6 +53,26 @@ function weakNote(front: string, needsWork: boolean, misses: number): Note {
   made.cards = made.cards.map((c) => ({ ...c, needsWork, misses }))
   return made
 }
+
+describe('reversed study', () => {
+  it('asks front/back cards with the other side, and leaves cloze cards alone', () => {
+    expect(askedTemplate('basic', 0, true)).toBe(1)
+    expect(askedTemplate('basic_reversed', 1, true)).toBe(0)
+    expect(askedTemplate('basic', 0, false)).toBe(0)
+    expect(askedTemplate('cloze', 1, true)).toBe(1)
+  })
+
+  it('gives each card choices from the other side too', () => {
+    const notes = ['uno', 'dos', 'tres', 'cuatro'].map((es, i) =>
+      note(['one', 'two', 'three', 'four'][i]!, es),
+    )
+    for (const card of studyDeck(notes, seq())) {
+      expect([...card.choices!].sort()).toEqual(['cuatro', 'dos', 'tres', 'uno'])
+      expect([...card.reversedChoices!].sort()).toEqual(['four', 'one', 'three', 'two'])
+      expect(card.reversedChoices).toContain(card.fields.front)
+    }
+  })
+})
 
 describe('studyDeck', () => {
   it('puts cards that need work first, most-missed first, then the rest', () => {

@@ -14,12 +14,15 @@
 // Quick pass, on a keyboard: ← → go to the previous / next card without answering (the round
 // loops), ↓ or Space shows the answer with no penalty. On a touch screen, swipe the card left
 // for the next card and right for the previous one. The speaker on the answer reads it aloud (S).
+// The reverse button (R) asks every card with its other side, English → Spanish becoming
+// Spanish → English; it's remembered per deck, and answers count for the same cards.
 // Full screen and phone-first: the card fills the middle and turns over to show the
 // answer; everything to tap is in the bottom bar, within reach of a thumb.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
   LoaderCircle,
+  ArrowLeftRight,
   PartyPopper,
   RotateCcw,
   Sparkles,
@@ -45,7 +48,7 @@ import {
 } from '@/lib/api'
 import { authed, useAuth } from '@/lib/auth'
 import { checkAnswer, diffAnswer, normalize, type DiffPart } from '@/lib/answer'
-import { cardFaces, type TextPart } from '@/lib/cards'
+import { askedTemplate, cardFaces, type TextPart } from '@/lib/cards'
 import { hasCJK } from '@/lib/furigana'
 import { canSpeak, deckLang, speak, spokenText, stopSpeaking } from '@/lib/speech'
 import { DEFAULT_REPETITION, requeue, skipKnown, studyDeck } from '@/lib/study'
@@ -149,12 +152,22 @@ const addCardLink = computed(() => ({
   params: { id: props.id, deckId: props.deckId },
 }))
 const card = computed(() => (phase.value === 'studying' ? (queue.value[0] ?? null) : null))
+// Reversed: every front/back card asks with its other side (askedTemplate), per deck.
+const reverseKey = computed(() => `maple.reverse.${props.deckId}`)
+const reversed = ref(localStorage.getItem(reverseKey.value) === '1')
 const faces = computed(() =>
   card.value
-    ? cardFaces(card.value.fields, card.value.template, card.value.style, card.value.images)
+    ? cardFaces(
+        card.value.fields,
+        askedTemplate(card.value.style, card.value.template, reversed.value),
+        card.value.style,
+        card.value.images,
+      )
     : null,
 )
-const choices = computed(() => card.value?.choices ?? null)
+const choices = computed(
+  () => (reversed.value ? card.value?.reversedChoices : card.value?.choices) ?? null,
+)
 
 /** The mode this card is studied in: Flip when there's no answer to check, Type when Choose has no options. */
 const cardMode = computed<Mode>(() => {
@@ -163,6 +176,8 @@ const cardMode = computed<Mode>(() => {
   return mode.value
 })
 const answered = computed(() => autoAgain.value !== null)
+/** Reversing does something only for decks with front/back cards. */
+const canReverse = computed(() => notes.value.some((n) => n.style !== 'cloze'))
 
 /** The card shows its back once the answer is revealed, unless turned back to peek. */
 const flipped = computed(() => revealed.value && !peeking.value)
@@ -243,6 +258,23 @@ function setMode(m: Mode) {
  */
 const questionLang = ref<string | undefined>()
 const voiceLang = ref<string | undefined>()
+function guessLangs() {
+  const sides = studyDeck(notes.value, () => 0).map((c) =>
+    cardFaces(c.fields, askedTemplate(c.style, c.template, reversed.value), c.style, c.images),
+  )
+  questionLang.value = deckLang(sides.map((f) => f.question.map((p) => p.text).join('')))
+  voiceLang.value = deckLang(sides.map((f) => f.answerText))
+}
+
+/** Flip which side every card asks with; the card on screen starts over. */
+function toggleReversed() {
+  reversed.value = !reversed.value
+  if (reversed.value) localStorage.setItem(reverseKey.value, '1')
+  else localStorage.removeItem(reverseKey.value)
+  guessLangs()
+  showNext()
+}
+
 /** Japanese readings are read out in kana, and romanization left out (lib/speech). */
 function sayAnswer() {
   if (faces.value) speak(spokenText(faces.value.answerText), voiceLang.value)
@@ -286,11 +318,7 @@ function startRound(first?: string) {
   streaks.clear()
   for (const note of notes.value) for (const c of note.cards) streaks.set(c.id, c.streak)
   const all = studyDeck(notes.value, Math.random, props.weak)
-  const sides = studyDeck(notes.value, () => 0).map((c) =>
-    cardFaces(c.fields, c.template, c.style, c.images),
-  )
-  questionLang.value = deckLang(sides.map((f) => f.question.map((p) => p.text).join('')))
-  voiceLang.value = deckLang(sides.map((f) => f.answerText))
+  guessLangs()
   // Study now: the card just added leads, and is never skipped.
   const lead = first ? all.find((c) => c.id === first) : undefined
   const rest = all.filter((c) => c !== lead)
@@ -337,7 +365,7 @@ async function submitTyped() {
     grading.value = true
     try {
       const res = await authed((tok) =>
-        gradeAnswer(tok, props.id, props.deckId, cardId, typed.value.trim()),
+        gradeAnswer(tok, props.id, props.deckId, cardId, typed.value.trim(), reversed.value),
       )
       verdict = res.verdict
       feedback = res.feedback || null
@@ -621,6 +649,11 @@ function onKey(e: KeyboardEvent) {
   }
   if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || !card.value) return
   // S: read the answer aloud, once it's shown.
+  if (e.key.toLowerCase() === 'r' && canReverse.value) {
+    e.preventDefault()
+    toggleReversed()
+    return
+  }
   if (e.key.toLowerCase() === 's' && flipped.value && faces.value?.answerText.trim()) {
     e.preventDefault()
     sayAnswer()
@@ -712,6 +745,27 @@ watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
           >
         </p>
       </div>
+      <button
+        v-if="canReverse"
+        type="button"
+        :class="[
+          'flex size-10 items-center justify-center rounded-full transition',
+          reversed
+            ? 'bg-butter-200 text-stone-900 hover:bg-butter-300 dark:bg-butter-400/20 dark:text-butter-200 dark:hover:bg-butter-400/30'
+            : 'text-stone-500 hover:bg-butter-100 hover:text-stone-900 dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-100',
+        ]"
+        :title="
+          reversed
+            ? 'Reversed: asking with the back of each card (R)'
+            : 'Reverse: ask with the back of each card (R)'
+        "
+        aria-label="Reverse the cards"
+        :aria-pressed="reversed"
+        aria-keyshortcuts="R"
+        @click="toggleReversed"
+      >
+        <ArrowLeftRight class="size-5" aria-hidden="true" />
+      </button>
       <button
         type="button"
         :disabled="!canUndo"

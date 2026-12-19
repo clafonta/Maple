@@ -117,6 +117,15 @@ export function cardFaces(
   }
 }
 
+/**
+ * The template a card is studied as. Reversed study (the study screen's reverse button) asks a
+ * front/back card with its other side: template 0 with the Back, template 1 with the Front.
+ * Cloze cards have no other side.
+ */
+export function askedTemplate(style: CardStyle, template: number, reversed: boolean): number {
+  return reversed && style !== 'cloze' ? 1 - template : template
+}
+
 /** The templates a note makes, matching notes.templates() in the API. */
 export function noteTemplates(style: CardStyle, front: string): number[] {
   if (style === 'cloze') return clozeNumbers(front).map((n) => n - 1)

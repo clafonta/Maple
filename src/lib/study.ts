@@ -6,7 +6,7 @@
 // goes to the cards that are missed.
 
 import type { Note, Repetition, StudyCard } from './api'
-import { cardFaces, CLOZE } from './cards'
+import { askedTemplate, cardFaces, CLOZE } from './cards'
 
 export const CHOICES = 4
 
@@ -89,6 +89,7 @@ export function studyDeck(notes: Note[], rng: Rng = Math.random, weakOnly = fals
       images: note.images ?? {},
       tags: note.tags,
       choices: cardChoices(note, c.template, notes, rng),
+      reversedChoices: cardChoices(note, askedTemplate(note.style, c.template, true), notes, rng),
     })),
   )
   // Shuffle, then a stable sort by misses: equally missed cards keep a random order.

@@ -172,14 +172,20 @@ def ask_claude(question: str, expected: str, answer: str) -> dict[str, str]:
 def grade(
     owner_id: str, workspace_id: str, deck_id: str, card_id: str, body: dict[str, Any]
 ) -> dict[str, str]:
-    """Claude's verdict on a typed answer for one of the user's cards."""
+    """Claude's verdict on a typed answer for one of the user's cards. {"reversed": true}
+    when studying reversed: a front/back card asks with its other side."""
     answer = clean_answer(body)
+    reversed_ = body.get("reversed", False)
+    if not isinstance(reversed_, bool):
+        raise ApiError("invalid_answer")
     note_id, template = notes.parse_card_id(card_id)
     key = notes.card_key(workspace_id, deck_id, note_id, template)
     card = notes.cards_table().get_item(Key={"ownerId": owner_id, "cardKey": key}).get("Item")
     if card is None:
         raise ApiError("card_not_found", 404)
     note = notes._note_item(owner_id, workspace_id, deck_id, note_id)
+    if reversed_ and note.get("style") != "cloze":
+        template = 1 - template
     expected = study.answer_side(note, template)
     if not expected.strip():
         raise ApiError("nothing_to_check")

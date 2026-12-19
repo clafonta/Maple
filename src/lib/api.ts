@@ -416,6 +416,8 @@ export interface StudyCard extends CardSummary {
   tags: string[]
   /** Multiple-choice options (one is the answer), or null to study with Show answer. */
   choices: string[] | null
+  /** The same, studying reversed (answering with the other side). */
+  reversedChoices: string[] | null
 }
 
 function notesPath(workspaceId: string, deckId: string, noteId?: string): string {
@@ -585,12 +587,15 @@ export function gradeAnswer(
   deckId: string,
   cardId: string,
   answer: string,
+  reversed = false,
   fetchImpl: typeof fetch = fetch,
 ) {
+  // Reversed study asks a front/back card with its other side (askedTemplate in lib/cards).
+  const body = reversed ? { answer, reversed } : { answer }
   return request<GradeResult>(
     `${decksPath(workspaceId, deckId)}/cards/${encodeURIComponent(cardId)}/grade`,
     // The learner is waiting: give up after 12 seconds and use the local check.
-    { ...jsonWithToken(accessToken, 'POST', { answer }), signal: AbortSignal.timeout(12_000) },
+    { ...jsonWithToken(accessToken, 'POST', body), signal: AbortSignal.timeout(12_000) },
     fetchImpl,
   )
 }
