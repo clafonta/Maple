@@ -5,6 +5,8 @@
 // across all of a deck's answers (one answer alone is too short to tell). Anything else, or
 // when it's unclear, uses the device's default voice.
 
+import { hasCJK, rubyReading } from './furigana'
+
 const SCRIPTS: [RegExp, string][] = [
   [/[぀-ヿ]/, 'ja-JP'], // kana before Han: Japanese mixes both
   [/[가-힯ᄀ-ᇿ]/, 'ko-KR'],
@@ -176,6 +178,16 @@ export function deckLang(answers: string[]): string | undefined {
   if (!best || best.lang === 'en-US' || best.score < 3 || best.score < 1.5 * (next?.score ?? 0))
     return undefined
   return best.lang
+}
+
+/**
+ * What to say for an answer: Japanese readings in kana (食[た]べる: たべる), and without the
+ * romanization after Chinese or Japanese (你好 (nǐ hǎo): 你好), which the voice would read too.
+ */
+export function spokenText(answer: string): string {
+  const text = rubyReading(answer)
+  const bare = text.replace(/\s*[(（][\p{Script=Latin}\p{M}\s'’·0-9-]+[)）]/gu, '')
+  return hasCJK(bare) ? bare : text
 }
 
 /** Whether this browser can speak. */

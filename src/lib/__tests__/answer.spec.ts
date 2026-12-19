@@ -49,3 +49,31 @@ it('diffAnswer marks extra and missing characters', () => {
     { text: 's', kind: 'extra' },
   ])
 })
+
+describe('Chinese and Japanese', () => {
+  it('ignores full-width letters and Japanese punctuation', () => {
+    expect(checkAnswer('ｎｅｋｏ', 'neko').verdict).toBe('correct')
+    expect(checkAnswer('はい', '「はい。」').verdict).toBe('correct')
+    expect(checkAnswer('ﾈｺ', 'ネコ').verdict).toBe('correct') // half-width katakana
+  })
+
+  it('takes the kanji or the reading of furigana', () => {
+    expect(checkAnswer('食べる', '食[た]べる').verdict).toBe('correct')
+    expect(checkAnswer('たべる', '食[た]べる').verdict).toBe('correct')
+    expect(checkAnswer('にほんご', ' 日本語[にほんご]').verdict).toBe('correct')
+  })
+
+  it('takes the romanization in brackets', () => {
+    expect(checkAnswer('nǐ hǎo', '你好 (nǐ hǎo)').verdict).toBe('correct')
+    expect(checkAnswer('ni hao', '你好 (nǐ hǎo)').verdict).toBe('close')
+    expect(checkAnswer('你好', '你好 (nǐ hǎo)').verdict).toBe('correct')
+    // Notes in brackets after English still don't count alone
+    expect(checkAnswer('formal', 'usted (formal)').verdict).toBe('wrong')
+  })
+
+  it('counts a different character as wrong, not a typo', () => {
+    expect(checkAnswer('か', 'が').verdict).toBe('wrong')
+    expect(checkAnswer('猫が好き', '犬が好き').verdict).toBe('wrong')
+    expect(checkAnswer('我爱你', '我爱您').verdict).toBe('wrong')
+  })
+})

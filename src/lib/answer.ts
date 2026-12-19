@@ -1,32 +1,52 @@
 // Checking a typed answer against a card's answer.
 
+import { hasCJK, rubyBase, rubyReading } from './furigana'
+
 export type Verdict = 'correct' | 'close' | 'wrong'
 
-/** Case, spacing and surrounding punctuation don't count. */
+/**
+ * Case, spacing and surrounding punctuation don't count, nor full-width letters (ＡＢＣ, as a
+ * Japanese or Chinese keyboard may type them) or half-width katakana.
+ */
 export function normalize(text: string): string {
   return text
-    .normalize('NFC')
+    .normalize('NFKC')
     .toLowerCase()
     .replace(/\s+/g, ' ')
     .trim()
-    .replace(/^[\s.,;:!?¡¿"'“”‘’]+|[\s.,;:!?"'“”‘’]+$/g, '')
+    .replace(/^[\s.,;:!?¡¿"'“”‘’「『（]+|[\s.,;:!?"'“”‘’。、」』）…]+$/gu, '')
 }
 
+/** Accents off (é → e), but not the marks that make か a different sound (が, ぱ). */
 function stripAccents(text: string): string {
-  return text.normalize('NFD').replace(/\p{M}/gu, '')
+  return text
+    .normalize('NFD')
+    .replace(/(?![\u3099\u309a])\p{M}/gu, '')
+    .normalize('NFC')
 }
+
+/** Romanization in brackets after Chinese or Japanese, like 你好 (nǐ hǎo) or 猫 (neko). */
+const ROMANIZED = /^[\p{Script=Latin}\p{M}\s'’·0-9-]+$/u
 
 /**
  * The answers that count as right: the whole answer, each part of it when it lists several
  * ("to say; to tell", "big, large", one per line), and each with any (notes) removed.
  */
 export function acceptedAnswers(answer: string): string[] {
-  const parts = [answer, ...answer.split(/[;\n/]|,(?=\s)/)]
+  const text = answer.normalize('NFKC') // full-width （；／ as their usual forms
+  const parts = [text, ...text.split(/[;\n/]|,(?=\s)/)]
   const out = new Set<string>()
   for (const part of parts) {
-    for (const variant of [part, part.replace(/\([^)]*\)/g, ' ')]) {
-      const n = normalize(variant)
-      if (n) out.add(n)
+    const variants = [part, part.replace(/\([^)]*\)/g, ' ')]
+    // 你好 (nǐ hǎo): the romanization alone counts too.
+    if (hasCJK(variants[1]!))
+      for (const m of part.matchAll(/\(([^)]*)\)/g)) if (ROMANIZED.test(m[1]!)) variants.push(m[1]!)
+    for (const variant of variants) {
+      // 食[た]べる: written with the kanji (食べる) or in kana (たべる).
+      for (const v of new Set([rubyBase(variant), rubyReading(variant)])) {
+        const n = normalize(v)
+        if (n) out.add(n)
+      }
     }
   }
   return [...out]
@@ -49,8 +69,13 @@ export function levenshtein(a: string, b: string): number {
   return d[a.length]![b.length]!
 }
 
-/** Typos allowed for a "close" answer: none for short words, more for longer answers. */
-function allowedTypos(length: number): number {
+/**
+ * Typos allowed for a "close" answer: none for short words, more for longer answers. In
+ * Chinese or Japanese one character can be a whole word, so only long answers get one.
+ */
+function allowedTypos(answer: string): number {
+  const length = [...answer].length
+  if (hasCJK(answer)) return length < 8 ? 0 : 1
   if (length < 4) return 0
   if (length < 10) return 1
   return 2
@@ -63,7 +88,7 @@ function allowedTypos(length: number): number {
 export function checkAnswer(typed: string, answer: string): { verdict: Verdict; target: string } {
   const t = normalize(typed)
   const accepted = acceptedAnswers(answer)
-  const whole = normalize(answer)
+  const whole = normalize(rubyBase(answer))
   if (!t || !accepted.length) return { verdict: 'wrong', target: whole }
   if (accepted.includes(t)) return { verdict: 'correct', target: t }
 
@@ -72,7 +97,7 @@ export function checkAnswer(typed: string, answer: string): { verdict: Verdict; 
     if (stripAccents(a) === stripAccents(t)) return { verdict: 'close', target: a }
     const d = levenshtein(t, a)
     if (d < best.distance)
-      best = { verdict: d <= allowedTypos(a.length) ? 'close' : 'wrong', target: a, distance: d }
+      best = { verdict: d <= allowedTypos(a) ? 'close' : 'wrong', target: a, distance: d }
   }
   return { verdict: best.verdict, target: best.target }
 }

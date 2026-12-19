@@ -64,6 +64,11 @@ describe('Anki packages', () => {
     expect(htmlToText('<script>alert(1)</script>&lt;tag&gt;').text).toBe('<tag>')
   })
 
+  it('keeps Japanese readings as furigana text', () => {
+    expect(htmlToText('<ruby>食<rp>(</rp><rt>た</rt><rp>)</rp></ruby>べる').text).toBe('食[た]べる')
+    expect(htmlToText('<ruby><rb>日本</rb><rt>にほん</rt></ruby>').text).toBe('日本[にほん]')
+  })
+
   it('names decks', () => {
     expect(deckName('Lang::Spanish::Verbs')).toBe('Lang / Spanish / Verbs')
     expect(deckName('x'.repeat(150))).toHaveLength(100)

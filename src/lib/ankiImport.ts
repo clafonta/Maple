@@ -129,6 +129,10 @@ export function readMediaIndex(bytes: Uint8Array): Map<string, string> {
 export function htmlToText(html: string): { text: string; images: string[] } {
   const marked = html
     .replace(/\[sound:[^\]]*\]/g, '')
+    // Japanese readings, <ruby>漢字<rt>かんじ</rt></ruby>, as Anki writes them in text: 漢字[かんじ]
+    .replace(/<rp>[\s\S]*?<\/rp>/gi, '')
+    .replace(/<rt(\s[^>]*)?>([\s\S]*?)<\/rt>/gi, '[$2]')
+    .replace(/<\/?(ruby|rb)(\s[^>]*)?>/gi, '')
     .replace(/<br\s*\/?>/gi, '\n')
     // A block (div, p…) starts and ends a line; adjacent blocks share one line break.
     .replace(/<\/?(div|p|li|tr|h[1-6])(\s[^>]*)?>/gi, '\ue000')

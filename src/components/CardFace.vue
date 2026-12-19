@@ -2,6 +2,7 @@
 // One card as studied: the question, and with `revealed` the answer. Front/back cards show
 // the answer under the question; cloze cards replace the text with the revealed version
 // and show Back Extra under it. Plain text only (Vue escapes it), with line breaks kept.
+import RubyText from '@/components/RubyText.vue'
 import type { TextPart } from '@/lib/cards'
 
 withDefaults(
@@ -55,8 +56,8 @@ const MARK: Record<NonNullable<TextPart['mark']>, string> = {
           v-for="(part, i) in cloze && revealed ? answer : question"
           :key="i"
           :class="part.mark ? MARK[part.mark] : ''"
-          >{{ part.text }}</span
-        >
+          ><RubyText :text="part.text"
+        /></span>
       </template>
       <span v-else class="text-stone-300 dark:text-stone-600">(empty)</span>
     </p>
@@ -77,9 +78,9 @@ const MARK: Record<NonNullable<TextPart['mark']>, string> = {
         class="break-words whitespace-pre-wrap text-stone-700 dark:text-stone-300"
         :class="size === 'lg' ? 'text-xl sm:text-2xl' : 'text-base'"
       >
-        <template v-if="cloze">{{ extra }}</template>
+        <template v-if="cloze"><RubyText :text="extra" /></template>
         <template v-else-if="answer.length">
-          <span v-for="(part, i) in answer" :key="i">{{ part.text }}</span>
+          <span v-for="(part, i) in answer" :key="i"><RubyText :text="part.text" /></span>
         </template>
         <span v-else class="text-stone-300 dark:text-stone-600">(empty)</span>
       </p>

@@ -29,6 +29,7 @@ import {
   X,
 } from '@lucide/vue'
 import FlashCard from '@/components/FlashCard.vue'
+import RubyText from '@/components/RubyText.vue'
 import {
   ApiError,
   answerCard,
@@ -45,7 +46,8 @@ import {
 import { authed, useAuth } from '@/lib/auth'
 import { checkAnswer, diffAnswer, normalize, type DiffPart } from '@/lib/answer'
 import { cardFaces, type TextPart } from '@/lib/cards'
-import { canSpeak, deckLang, speak, stopSpeaking } from '@/lib/speech'
+import { hasCJK } from '@/lib/furigana'
+import { canSpeak, deckLang, speak, spokenText, stopSpeaking } from '@/lib/speech'
 import { DEFAULT_REPETITION, requeue, skipKnown, studyDeck } from '@/lib/study'
 
 const props = defineProps<{ id: string; deckId: string; weak?: boolean }>()
@@ -179,9 +181,17 @@ const cardTappable = computed(
   () => revealed.value || cardMode.value === 'flip' || choosingAnswer.value,
 )
 
+/** Text width in Latin letters: Chinese, Japanese and Korean characters are about two wide. */
+function textWidth(text: string): number {
+  let n = 0
+  for (const ch of text) n += hasCJK(ch) ? 2 : 1
+  return n
+}
+
 /** Smaller text for longer cards, so they fit a phone screen without scrolling. */
 function textSize(parts: TextPart[] | string, big = true): string {
-  const n = typeof parts === 'string' ? parts.length : parts.reduce((a, p) => a + p.text.length, 0)
+  const n =
+    typeof parts === 'string' ? textWidth(parts) : parts.reduce((a, p) => a + textWidth(p.text), 0)
   if (n > 220) return 'text-lg leading-relaxed'
   if (n > 90) return big ? 'text-xl leading-relaxed sm:text-2xl' : 'text-lg leading-relaxed'
   return big ? 'text-3xl leading-snug sm:text-4xl' : 'text-2xl leading-snug sm:text-3xl'
@@ -226,10 +236,16 @@ function setMode(m: Mode) {
   void focusForCard()
 }
 
-/** The voice for this deck's answers, guessed from all of them (lib/speech). */
+/**
+ * The language of this deck's questions and answers, guessed from all of them (lib/speech):
+ * the voice that reads answers, and each side's lang, so Chinese and Japanese characters are
+ * drawn the way each language writes them.
+ */
+const questionLang = ref<string | undefined>()
 const voiceLang = ref<string | undefined>()
+/** Japanese readings are read out in kana, and romanization left out (lib/speech). */
 function sayAnswer() {
-  if (faces.value) speak(faces.value.answerText, voiceLang.value)
+  if (faces.value) speak(spokenText(faces.value.answerText), voiceLang.value)
 }
 
 /** How cards come back in this workspace (its Repetition page). */
@@ -270,11 +286,11 @@ function startRound(first?: string) {
   streaks.clear()
   for (const note of notes.value) for (const c of note.cards) streaks.set(c.id, c.streak)
   const all = studyDeck(notes.value, Math.random, props.weak)
-  voiceLang.value = deckLang(
-    studyDeck(notes.value, () => 0).map(
-      (c) => cardFaces(c.fields, c.template, c.style, c.images).answerText,
-    ),
+  const sides = studyDeck(notes.value, () => 0).map((c) =>
+    cardFaces(c.fields, c.template, c.style, c.images),
   )
+  questionLang.value = deckLang(sides.map((f) => f.question.map((p) => p.text).join('')))
+  voiceLang.value = deckLang(sides.map((f) => f.answerText))
   // Study now: the card just added leads, and is never skipped.
   const lead = first ? all.find((c) => c.id === first) : undefined
   const rest = all.filter((c) => c !== lead)
@@ -338,6 +354,11 @@ async function submitTyped() {
     feedback,
   }
   void afterAnswer(verdict === 'wrong')
+}
+
+/** Enter that picks a word on a Japanese or Chinese keyboard doesn't check the answer yet. */
+function keepComposing(e: KeyboardEvent) {
+  if (e.isComposing || e.keyCode === 229) e.preventDefault()
 }
 
 /** "I don't know": show the answer, with no check by Claude. */
@@ -585,6 +606,8 @@ const dragStyle = computed(() => {
 // Space shows the answer too; once it's shown (Flip, "Mark it yourself") Space or Enter counts
 // Got it, 1 Again, 2 Got it. Choose 1-4 picks; after answering, Space or Enter continues.
 function onKey(e: KeyboardEvent) {
+  // Typing Japanese or Chinese: Space, the arrows and Enter pick characters, not cards.
+  if (e.isComposing || e.keyCode === 229) return
   const target = e.target instanceof Element ? e.target : null
   const browseKey = ['ArrowLeft', 'ArrowRight', 'ArrowDown', ' '].includes(e.key)
   // In the answer box the keys type, unless it's empty: then the quick-pass keys still work.
@@ -811,6 +834,7 @@ watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
                   />
                   <p
                     v-if="faces.question.length || !faces.questionImage"
+                    :lang="questionLang"
                     class="mx-auto text-center font-medium break-words whitespace-pre-wrap text-stone-900 dark:text-stone-50"
                     :class="[textSize(faces.question), faces.questionImage ? 'mb-auto' : 'my-auto']"
                   >
@@ -819,8 +843,8 @@ watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
                         v-for="(part, i) in faces.question"
                         :key="i"
                         :class="part.mark ? MARK[part.mark] : ''"
-                        >{{ part.text }}</span
-                      >
+                        ><RubyText :text="part.text"
+                      /></span>
                     </template>
                     <span v-else class="text-stone-300 dark:text-stone-600">(empty)</span>
                   </p>
@@ -868,19 +892,20 @@ watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
                       <p
                         class="font-medium break-words whitespace-pre-wrap text-stone-900 dark:text-stone-50"
                         :class="textSize(faces.answer)"
+                        :lang="questionLang"
                       >
                         <span
                           v-for="(part, i) in faces.answer"
                           :key="i"
                           :class="part.mark ? MARK[part.mark] : ''"
-                          >{{ part.text }}</span
-                        >
+                          ><RubyText :text="part.text"
+                        /></span>
                       </p>
                       <p
                         v-if="faces.extra"
                         class="mt-5 border-t border-stone-100 pt-4 text-base break-words whitespace-pre-wrap text-stone-600 dark:border-stone-800 dark:text-stone-300"
                       >
-                        {{ faces.extra }}
+                        <RubyText :text="faces.extra" />
                       </p>
                       <img
                         v-if="faces.answerImage"
@@ -899,8 +924,11 @@ watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
                       />
                       <p
                         class="text-base break-words whitespace-pre-wrap text-stone-500 dark:text-stone-400"
+                        :lang="questionLang"
                       >
-                        <span v-for="(part, i) in faces.question" :key="i">{{ part.text }}</span>
+                        <span v-for="(part, i) in faces.question" :key="i"
+                          ><RubyText :text="part.text"
+                        /></span>
                       </p>
                       <div class="mx-auto my-4 h-px w-16 bg-sky-200 dark:bg-sky-900" />
                       <img
@@ -911,11 +939,14 @@ watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
                       />
                       <p
                         v-if="faces.answer.length || !faces.answerImage"
+                        :lang="voiceLang"
                         class="font-semibold break-words whitespace-pre-wrap text-stone-900 dark:text-stone-50"
                         :class="textSize(faces.answer)"
                       >
                         <template v-if="faces.answer.length">
-                          <span v-for="(part, i) in faces.answer" :key="i">{{ part.text }}</span>
+                          <span v-for="(part, i) in faces.answer" :key="i"
+                            ><RubyText :text="part.text"
+                          /></span>
                         </template>
                         <span v-else class="text-stone-300 dark:text-stone-600">(empty)</span>
                       </p>
@@ -969,7 +1000,7 @@ watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
                       <p
                         class="mt-1 text-base break-words whitespace-pre-line text-rose-700 line-through dark:text-rose-300"
                       >
-                        {{ choices?.[picked] }}
+                        <RubyText :text="choices?.[picked] ?? ''" />
                       </p>
                     </div>
                   </div>
@@ -1025,6 +1056,7 @@ watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
               autocorrect="off"
               spellcheck="false"
               enterkeyhint="done"
+              @keydown.enter="keepComposing"
               :readonly="grading"
               placeholder="Type the answer"
               class="min-w-0 flex-1 rounded-2xl border border-stone-200 bg-white px-4 py-3.5 text-lg text-stone-900 outline-none transition placeholder:text-stone-400 focus:border-butter-500 focus:ring-4 focus:ring-butter-200 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100 dark:placeholder:text-stone-500 dark:focus:border-butter-400 dark:focus:ring-butter-400/20"
@@ -1062,6 +1094,7 @@ watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
           v-if="cardMode === 'choose' && !choosingAnswer && !answered"
           class="grid grid-cols-2 gap-2"
           aria-label="Choose the answer"
+          :lang="voiceLang"
         >
           <li v-for="(choice, i) in choices" :key="i">
             <button
@@ -1077,7 +1110,9 @@ watch(() => [props.id, props.deckId, props.weak], load, { immediate: true })
               >
                 {{ i + 1 }}
               </span>
-              <span class="line-clamp-3 min-w-0 break-words whitespace-pre-line">{{ choice }}</span>
+              <span class="line-clamp-3 min-w-0 break-words whitespace-pre-line"
+                ><RubyText :text="choice"
+              /></span>
             </button>
           </li>
         </ol>

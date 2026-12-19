@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deckLang, speechLang } from '../speech'
+import { deckLang, speechLang, spokenText } from '../speech'
 
 describe('speechLang', () => {
   it('picks a voice from the script', () => {
@@ -34,5 +34,13 @@ describe('deckLang', () => {
     expect(deckLang(['the cat is on the mat', 'to speak', 'I think that it is'])).toBeUndefined()
     expect(deckLang(['Paris', 'Mitochondria'])).toBeUndefined()
     expect(deckLang([])).toBeUndefined()
+  })
+})
+
+describe('spokenText', () => {
+  it('reads readings and skips romanization', () => {
+    expect(spokenText('食[た]べる')).toBe('たべる')
+    expect(spokenText('谢谢 (xièxie)')).toBe('谢谢')
+    expect(spokenText('usted (formal)')).toBe('usted (formal)')
   })
 })
