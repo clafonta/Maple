@@ -106,9 +106,12 @@ function allowedTypos(answer: string): number {
  * Right, close (only accents or a small typo off) or wrong. Returns the accepted answer it
  * was compared with, for showing the differences.
  */
+/** A leading "the" is optional: "Pacific Ocean" for "The Pacific Ocean", and the other way. */
+const withoutThe = (text: string) => text.replace(/^the\s+/, '')
+
 export function checkAnswer(typed: string, answer: string): { verdict: Verdict; target: string } {
-  const t = normalize(typed)
-  const accepted = acceptedAnswers(answer)
+  const t = withoutThe(normalize(typed))
+  const accepted = acceptedAnswers(answer).map(withoutThe)
   const whole = normalize(rubyBase(answer))
   if (!t || !accepted.length) return { verdict: 'wrong', target: whole }
   if (accepted.includes(t)) return { verdict: 'correct', target: t }

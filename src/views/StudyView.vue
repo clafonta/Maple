@@ -203,8 +203,13 @@ function textWidth(text: string): number {
   return n
 }
 
+/** Only an emoji or two, like a flag (🇫🇷): shown large, as the picture it is. */
+const EMOJI_ONLY = /^(?:[\p{Extended_Pictographic}\p{Regional_Indicator}\s]|\u200d|\ufe0f){1,12}$/u
+
 /** Smaller text for longer cards, so they fit a phone screen without scrolling. */
 function textSize(parts: TextPart[] | string, big = true): string {
+  const text = typeof parts === 'string' ? parts : parts.map((p) => p.text).join('')
+  if (EMOJI_ONLY.test(text.trim())) return big ? 'text-8xl leading-none' : 'text-6xl leading-none'
   const n =
     typeof parts === 'string' ? textWidth(parts) : parts.reduce((a, p) => a + textWidth(p.text), 0)
   if (n > 220) return 'text-lg leading-relaxed'

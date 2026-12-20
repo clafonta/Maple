@@ -58,6 +58,18 @@ const LATIN: { lang: string; words: string[]; letters: RegExp }[] = [
       'para',
       'te',
       'está',
+      // Everyday words only Spanish uses.
+      'hola',
+      'gracias',
+      'adiós',
+      'buenos',
+      'buenas',
+      'muy',
+      'hoy',
+      'ayer',
+      'mañana',
+      'lunes',
+      'domingo',
     ],
     letters: /[ñ¿¡]/g,
   },
@@ -192,10 +204,11 @@ export function deckLang(answers: string[]): string | undefined {
   const words = text.match(/[\p{L}']+/gu) ?? []
   const scores = LATIN.map(({ lang, words: common, letters }) => {
     const set = new Set(common)
-    return {
-      lang,
-      score: words.filter((w) => set.has(w)).length + 3 * (text.match(letters)?.length ?? 0),
-    }
+    const wordHits = words.filter((w) => set.has(w)).length
+    const letterHits = text.match(letters)?.length ?? 0
+    // One special letter alone isn't enough (the ü of Türkiye in a deck of country names).
+    const score = wordHits || letterHits > 1 ? wordHits + 3 * letterHits : 0
+    return { lang, score }
   }).sort((a, b) => b.score - a.score)
   const [best, next] = scores
   // A clear winner: enough evidence, and well ahead of the runner-up.

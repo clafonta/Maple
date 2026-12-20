@@ -38,6 +38,8 @@ describe('deckLang', () => {
   it('keeps the default voice for English or too little to go on', () => {
     expect(deckLang(['the cat is on the mat', 'to speak', 'I think that it is'])).toBeUndefined()
     expect(deckLang(['Paris', 'Mitochondria'])).toBeUndefined()
+    // One accented name among English ones isn't German.
+    expect(deckLang(['Canada', 'Mexico', 'Turkey / Türkiye', 'Japan'])).toBeUndefined()
     // Greek letters in formulas aren't Greek.
     expect(deckLang(['πr²', 'v = fλ', 'sin θ ÷ cos θ'])).toBeUndefined()
     expect(deckLang(['Καλημέρα', 'Ευχαριστώ'])).toBe('el-GR')

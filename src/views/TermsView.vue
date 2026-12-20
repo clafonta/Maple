@@ -60,6 +60,13 @@ import LegalPage from '@/components/LegalPage.vue'
       As far as the law allows, we aren't liable for indirect losses from using Maple.
     </p>
 
+    <h2>Credits</h2>
+    <p>
+      On Windows, flag emoji are drawn with flag art from
+      <a href="https://github.com/jdecked/twemoji">Twemoji</a>, © Twitter, Inc. and other
+      contributors, used under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.
+    </p>
+
     <h2>Contact</h2>
     <p>
       Questions about these terms: email

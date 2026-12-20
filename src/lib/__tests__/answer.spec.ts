@@ -106,6 +106,14 @@ describe('punctuation and formulas', () => {
     expect(checkAnswer('f = ma', 'F = ma').verdict).toBe('correct')
   })
 
+  it('make a leading "the" optional', () => {
+    expect(checkAnswer('Pacific Ocean', 'The Pacific Ocean').verdict).toBe('correct')
+    expect(checkAnswer('the Sahara', 'Sahara').verdict).toBe('correct')
+    expect(checkAnswer('Nile', 'The Nile (the Amazon is close)').verdict).toBe('correct')
+    expect(checkAnswer('theater', 'The theater').verdict).toBe('correct')
+    expect(checkAnswer('Atlantic', 'The Pacific Ocean').verdict).toBe('wrong')
+  })
+
   it('take a slash between words as alternatives, but not in a fraction or a unit', () => {
     expect(checkAnswer('glia', 'Glial cells / glia').verdict).toBe('correct')
     expect(checkAnswer('large', 'big/large').verdict).toBe('correct')

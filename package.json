@@ -21,6 +21,7 @@
     "@aws-amplifygen3/db-js": "^1.0.0",
     "@aws-amplifygen3/postgrest-js": "^1.0.0",
     "@lucide/vue": "^1.91.0",
+    "country-flag-emoji-polyfill": "^0.1.10",
     "fflate": "^0.8.4",
     "fzstd": "^0.1.1",
     "sql.js": "^1.17.0",
