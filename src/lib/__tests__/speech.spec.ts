@@ -26,13 +26,21 @@ describe('deckLang', () => {
     ).toBe('es-ES')
     expect(deckLang(['Je ne sais pas.', 'le chat est noir', 'ça va'])).toBe('fr-FR')
     expect(deckLang(['Ich weiß nicht.', 'das ist gut', 'die Straße'])).toBe('de-DE')
+    // Greetings, with ç and ê that French uses too.
+    expect(deckLang(['Olá / Oi', 'Bom dia', 'Obrigado', 'Com licença', 'Você fala inglês?'])).toBe(
+      'pt-BR',
+    )
     expect(deckLang(['Eu não sei.', 'você está bem', 'a cidade é bonita'])).toBe('pt-BR')
+    expect(deckLang(['Ciao', 'Grazie', 'Per favore', 'Buongiorno', 'Arrivederci'])).toBe('it-IT')
     expect(deckLang(['ありがとう', 'すみません'])).toBe('ja-JP')
   })
 
   it('keeps the default voice for English or too little to go on', () => {
     expect(deckLang(['the cat is on the mat', 'to speak', 'I think that it is'])).toBeUndefined()
     expect(deckLang(['Paris', 'Mitochondria'])).toBeUndefined()
+    // Greek letters in formulas aren't Greek.
+    expect(deckLang(['πr²', 'v = fλ', 'sin θ ÷ cos θ'])).toBeUndefined()
+    expect(deckLang(['Καλημέρα', 'Ευχαριστώ'])).toBe('el-GR')
     expect(deckLang([])).toBeUndefined()
   })
 })

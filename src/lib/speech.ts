@@ -16,7 +16,7 @@ const SCRIPTS: [RegExp, string][] = [
   [/[가-힯ᄀ-ᇿ]/, 'ko-KR'],
   [/[一-鿿㐀-䶿]/, 'zh-CN'],
   [/[Ѐ-ӿ]/, 'ru-RU'],
-  [/[Ͱ-Ͽ]/, 'el-GR'],
+  [/[Ͱ-Ͽ]{2}/, 'el-GR'], // a Greek word, not a lone π, θ or λ in a formula
   [/[؀-ۿ]/, 'ar-SA'],
   [/[֐-׿]/, 'he-IL'],
   [/[฀-๿]/, 'th-TH'],
@@ -132,6 +132,15 @@ const LATIN: { lang: string; words: string[]; letters: RegExp }[] = [
       'del',
       'della',
       'ho',
+      // Everyday words only Italian uses.
+      'grazie',
+      'ciao',
+      'prego',
+      'buongiorno',
+      'buonasera',
+      'arrivederci',
+      'scusi',
+      'sì',
     ],
     letters: /(?!)/,
   },
@@ -156,8 +165,19 @@ const LATIN: { lang: string; words: string[]; letters: RegExp }[] = [
       'com',
       'você',
       'eu',
+      // Everyday words only Portuguese uses: a deck of greetings has few of the short ones.
+      'obrigado',
+      'obrigada',
+      'olá',
+      'bom',
+      'boa',
+      'sim',
+      'tudo',
+      'muito',
+      'tchau',
     ],
-    letters: /[ãõ]/g,
+    // ã and õ are Portuguese's own; ç, ê, â and à it shares with French.
+    letters: /[ãõçêâà]/g,
   },
 ]
 
