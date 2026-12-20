@@ -42,12 +42,20 @@ function stripAccents(text: string): string {
 const ROMANIZED = /^[\p{Script=Latin}\p{M}\s'’·0-9-]+$/u
 
 /**
+ * A slash that lists alternatives: one with a space beside it ("glial cells / glia"), or one
+ * between two words of two or more letters ("big/large", "to say/to tell"). Not one in a
+ * fraction or a unit (3/5, 1/x, m/s, km/h), where the parts alone aren't the answer.
+ */
+const LIST_SLASH = /\s\/|\/\s|(?<=\p{L}{2})\/(?=\p{L}{2})/u
+
+/**
  * The answers that count as right: the whole answer, each part of it when it lists several
- * ("to say; to tell", "big, large", one per line), and each with any (notes) removed.
+ * ("to say; to tell", "big, large", "big/large", one per line), and each with any (notes)
+ * removed.
  */
 export function acceptedAnswers(answer: string): string[] {
   const text = answer.normalize('NFKC') // full-width （；／ as their usual forms
-  const parts = [text, ...text.split(/[;\n/]|,(?=\s)/)]
+  const parts = [text, ...text.split(new RegExp(`[;\\n]|,(?=\\s)|${LIST_SLASH.source}`, 'u'))]
   const out = new Set<string>()
   for (const part of parts) {
     const variants = [part, part.replace(/\([^)]*\)/g, ' ')]

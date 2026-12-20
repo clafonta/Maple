@@ -105,4 +105,15 @@ describe('punctuation and formulas', () => {
     expect(checkAnswer('E=mc2', 'E = mc²').verdict).toBe('correct')
     expect(checkAnswer('f = ma', 'F = ma').verdict).toBe('correct')
   })
+
+  it('take a slash between words as alternatives, but not in a fraction or a unit', () => {
+    expect(checkAnswer('glia', 'Glial cells / glia').verdict).toBe('correct')
+    expect(checkAnswer('large', 'big/large').verdict).toBe('correct')
+    expect(checkAnswer('to tell', 'to say/to tell').verdict).toBe('correct')
+    expect(checkAnswer('3/5', '3/5').verdict).toBe('correct')
+    expect(checkAnswer('3', '3/5').verdict).toBe('wrong')
+    expect(checkAnswer('x', '1/x').verdict).toBe('wrong')
+    expect(checkAnswer('s', '343 m/s (about)').verdict).toBe('wrong')
+    expect(checkAnswer('343 m/s', '343 m/s (about)').verdict).toBe('correct')
+  })
 })
