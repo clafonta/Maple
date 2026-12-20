@@ -13,13 +13,17 @@ const CJK_SPACE = new RegExp(`(?<=${CJK}) (?=${CJK})`, 'gu')
 /**
  * Case, spacing and surrounding punctuation don't count, nor full-width letters (ＡＢＣ, as a
  * Japanese or Chinese keyboard may type them) or half-width katakana. Ellipses don't count
- * either: 不仅还, 不仅 还 and 不仅…还… all match 不仅...还...
+ * either: 不仅还, 不仅 还 and 不仅…还… all match 不仅...还... Curly quotes match straight ones
+ * (Newton’s, Newton's), and spaces around = don't count (E=mc2, E = mc²).
  */
 export function normalize(text: string): string {
   return text
     .normalize('NFKC')
     .toLowerCase()
     .replace(ELLIPSIS, ' ')
+    .replace(/[‘’ʼ]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/\s*=\s*/g, '=')
     .replace(/\s+/g, ' ')
     .trim()
     .replace(CJK_SPACE, '')

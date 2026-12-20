@@ -97,3 +97,12 @@ describe('Chinese and Japanese', () => {
     expect(checkAnswer('我爱你', '我爱您').verdict).toBe('wrong')
   })
 })
+
+describe('punctuation and formulas', () => {
+  it('match curly and straight quotes, and ignore spaces around =', () => {
+    expect(checkAnswer("Newton's first law", 'Newton’s first law').verdict).toBe('correct')
+    expect(checkAnswer('Broca’s area', "Broca's area").verdict).toBe('correct')
+    expect(checkAnswer('E=mc2', 'E = mc²').verdict).toBe('correct')
+    expect(checkAnswer('f = ma', 'F = ma').verdict).toBe('correct')
+  })
+})
