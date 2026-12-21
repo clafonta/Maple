@@ -206,8 +206,9 @@ export function deckLang(answers: string[]): string | undefined {
     const set = new Set(common)
     const wordHits = words.filter((w) => set.has(w)).length
     const letterHits = text.match(letters)?.length ?? 0
-    // One special letter alone isn't enough (the ü of Türkiye in a deck of country names).
-    const score = wordHits || letterHits > 1 ? wordHits + 3 * letterHits : 0
+    // One borrowed name isn't enough: the ü of Türkiye among country names, or the "El Niño"
+    // in a weather deck. It takes two common words or two special letters.
+    const score = wordHits > 1 || letterHits > 1 ? wordHits + 3 * letterHits : 0
     return { lang, score }
   }).sort((a, b) => b.score - a.score)
   const [best, next] = scores

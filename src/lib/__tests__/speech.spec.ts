@@ -40,6 +40,7 @@ describe('deckLang', () => {
     expect(deckLang(['Paris', 'Mitochondria'])).toBeUndefined()
     // One accented name among English ones isn't German.
     expect(deckLang(['Canada', 'Mexico', 'Turkey / Türkiye', 'Japan'])).toBeUndefined()
+    expect(deckLang(['Cirrus', 'Tornado', 'El Niño', 'The jet stream'])).toBeUndefined()
     // Greek letters in formulas aren't Greek.
     expect(deckLang(['πr²', 'v = fλ', 'sin θ ÷ cos θ'])).toBeUndefined()
     expect(deckLang(['Καλημέρα', 'Ευχαριστώ'])).toBe('el-GR')
