@@ -9,5 +9,6 @@ region = "us-east-1"
 s3_bucket = "maple-sam-artifacts-940895147530-us-east-1"
 s3_prefix = "maple-mail"
 capabilities = "CAPABILITY_IAM"
+tags = "project=\"maple\""
 confirm_changeset = false
 fail_on_empty_changeset = false

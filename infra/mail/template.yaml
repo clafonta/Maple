@@ -1,8 +1,8 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
 Description: >-
-  Email forwarding for getmaple.cards: Amazon SES receives mail for privacy@getmaple.cards,
-  keeps it briefly in a private S3 bucket, and a Lambda function resends it to one inbox
+  Email forwarding for getmaple.cards: Amazon SES receives mail for privacy@ and
+  admin@getmaple.cards, keeps it briefly in a private S3 bucket, and a Lambda function resends it to one inbox
   (the original sender becomes the Reply-To). Also publishes the MX and DKIM records in
   Route 53. One stack for the domain, shared by every environment.
 
@@ -15,7 +15,7 @@ Parameters:
     Description: The Route 53 hosted zone for the domain.
   Recipients:
     Type: CommaDelimitedList
-    Default: privacy@getmaple.cards
+    Default: privacy@getmaple.cards,admin@getmaple.cards
     Description: Addresses at the domain whose mail is forwarded.
   ForwardTo:
     Type: String

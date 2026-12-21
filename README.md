@@ -98,7 +98,7 @@ aws amplifygen3 var set VITE_API_URL <ApiUrl> -e preview
 
 ## Docs
 
-- Email: mail to privacy@getmaple.cards is forwarded to one inbox by the `maple-mail` stack in `infra/mail/` (SES receiving, a private S3 bucket, a forwarder Lambda, and the MX/DKIM records). Deployed by hand with an admin role; see its `samconfig.toml`.
+- Email: mail to privacy@getmaple.cards and admin@getmaple.cards is forwarded to one inbox by the `maple-mail` stack in `infra/mail/` (SES receiving, a private S3 bucket, a forwarder Lambda, and the MX/DKIM records). Deployed by hand with an admin role; see its `samconfig.toml`.
 
 - AWS permissions in `docs/aws/`:
   - [`maple-dev` user: Amplify](docs/aws/maple-dev-policy.json)
